@@ -1,0 +1,5 @@
+# Token GitHub'ga chiqib ketmasligi uchun
+config.php
+
+# Baza fayli (mijozlarning telefon raqamlari bor)
+data/
