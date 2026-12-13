@@ -31,5 +31,8 @@ izoh qoldirish, o'z navbatlarini ko'rish va bekor qilish, 1 soat oldin eslatma.
 
 ## Rejadagi g'oyalar
 - Bir nechta sartarosh (usta tanlash)
-- Serverga joylash (24/7 ishlashi uchun) va webhook
+- Webhook rejimi
 - Statistika: kunlik/oylik mijozlar va daromad
+
+## Serverga joylash
+24/7 ishlashi uchun: [DEPLOY.md](DEPLOY.md)
