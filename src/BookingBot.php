@@ -652,7 +652,19 @@ class BookingBot
 
         $flags = $this->reminderFlags($d['date'], $d['time']);
         $moved = $this->bookable($d['date'], $d['time'], $d['minutes'], $d['id'])
-            && $this->db->moveBooking($d['id'], $d['date'], $d['time'], !$byAdmin, $flags['day_reminded'], $flags['reminded']);
+            && $this->db->moveBooking($d['id'], $d['date'], $d['time'], !$byAdmin, $flags['day_reminded'], $flags['reminded'], $this->config['max_changes']);
+        $fresh = $moved || $byAdmin ? null : $this->db->booking($d['id']);
+        if ($fresh !== null && ($fresh['status'] !== 'active' || $this->moveProblem($fresh) !== null)) {
+            // shu orada sahifadan o'zgartirilgan yoki bekor qilingan
+            if ($fresh['status'] !== 'active') {
+                $this->db->clearState($userId);
+                $this->expire($cb, $chatId, $messageId);
+                return;
+            }
+            $this->tg->answerCallback($cb['id']);
+            $this->startMove($chatId, $messageId, $userId, $fresh);
+            return;
+        }
         if (!$moved) {
             $this->tg->answerCallback($cb['id'], "Bu vaqt band bo'lib qoldi. Eski navbat joyida, boshqa vaqt tanlang.", true);
             unset($d['date'], $d['time']);

@@ -225,7 +225,13 @@ trait AdminPanel
                 break;
 
             case 'adm_delyes':
-                $this->db->cancelBooking($id, 'admin');
+                if (!$this->db->cancelBooking($id, 'admin')) { // shu orada mijoz o'zi bekor qilgan
+                    $this->show($chatId, $messageId, [
+                        "Bu navbat allaqachon bekor qilingan.\n\n{$this->summary($b)}",
+                        ['inline_keyboard' => [[['text' => '⬅️ Shu kun', 'callback_data' => "adm_day:{$b['date']}"]]]],
+                    ]);
+                    break;
+                }
                 $sent = $this->tellClient($b, $this->cancelledByShop($b));
                 $this->show($chatId, $messageId, [
                     "❌ <b>Navbat bekor qilindi</b>\n{$sent}\n\n{$this->summary($b)}",
@@ -271,8 +277,9 @@ trait AdminPanel
         $this->db->setDay($date, false);
         $result = [];
         foreach ($this->futureBookings($date) as $b) {
-            $this->db->cancelBooking((int) $b['id'], 'admin');
-            $result[] = [$b, $this->tellClient($b, $this->cancelledByShop($b))];
+            if ($this->db->cancelBooking((int) $b['id'], 'admin')) { // mijoz o'zi bekor qilgan bo'lsa, xabar bormaydi
+                $result[] = [$b, $this->tellClient($b, $this->cancelledByShop($b))];
+            }
         }
         return $result;
     }

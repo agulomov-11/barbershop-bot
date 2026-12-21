@@ -160,12 +160,19 @@ class Database
         });
     }
 
-    /** Navbatni yangi vaqtga ko'chiradi. Yangi vaqt band bo'lsa, eskisi joyida qoladi va false qaytadi. */
-    public function moveBooking(int $id, string $date, string $time, bool $byClient, bool $dayReminded, bool $reminded): bool
+    /**
+     * Navbatni yangi vaqtga ko'chiradi. Yangi vaqt band bo'lsa, eskisi joyida qoladi va false qaytadi.
+     * $maxChanges berilsa, mijoz shuncha marta o'zgartirib bo'lgan navbat ham ko'chmaydi (false).
+     * Hammasi bitta qulf ostida: chat va sahifadan bir vaqtda kelsa ham chegaradan oshmaydi.
+     */
+    public function moveBooking(int $id, string $date, string $time, bool $byClient, bool $dayReminded, bool $reminded, int $maxChanges = 0): bool
     {
-        return (bool) $this->locked(function () use ($id, $date, $time, $byClient, $dayReminded, $reminded) {
+        return (bool) $this->locked(function () use ($id, $date, $time, $byClient, $dayReminded, $reminded, $maxChanges) {
             $b = $this->booking($id);
             if ($b === null || $b['status'] !== 'active' || !$this->isFree($date, $time, (int) $b['minutes'], $id)) {
+                return false;
+            }
+            if ($byClient && $maxChanges > 0 && (int) $b['changes'] >= $maxChanges) {
                 return false;
             }
             $this->run(

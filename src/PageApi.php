@@ -221,8 +221,12 @@ trait PageApi
             return "Bu vaqt endi bo'sh emas. Boshqasini tanlang.";
         }
         $flags = $this->reminderFlags($date, $time);
-        if (!$this->db->moveBooking((int) $b['id'], $date, $time, $byClient, $flags['day_reminded'], $flags['reminded'])) {
-            return "Bu vaqt band bo'lib qoldi. Eski navbat joyida.";
+        if (!$this->db->moveBooking((int) $b['id'], $date, $time, $byClient, $flags['day_reminded'], $flags['reminded'], $this->config['max_changes'])) {
+            $fresh = $this->db->booking((int) $b['id']); // shu orada chatdan o'zgartirilgan bo'lishi mumkin
+            if ($fresh === null || $fresh['status'] !== 'active') {
+                return "Bu navbat bekor qilingan.";
+            }
+            return ($byClient ? $this->moveProblem($fresh) : null) ?? "Bu vaqt band bo'lib qoldi. Eski navbat joyida.";
         }
         $new = $this->db->booking((int) $b['id']);
         if (!$byClient) {
