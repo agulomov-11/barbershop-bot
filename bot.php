@@ -11,6 +11,7 @@ require __DIR__ . '/src/Schedule.php';
 require __DIR__ . '/src/AdminPanel.php';
 require __DIR__ . '/src/Reminders.php';
 require __DIR__ . '/src/BookingBot.php';
+require __DIR__ . '/src/Publisher.php';
 
 $configFile = __DIR__ . '/config.php';
 if (!file_exists($configFile)) {
@@ -41,10 +42,19 @@ $tg->request('setMyCommands', ['commands' => [
     ['command' => 'start', 'description' => 'Botni boshlash / bosh menyu'],
 ]]);
 
+// Chatdagi «Ochish» tugmasi sahifani ochadi (faqat ochiq jadval yuklab turilsa ishlaydi)
+$publisher = !empty($config['publish_schedule']) && !empty($config['webapp_url']) ? new Publisher(__DIR__) : null;
+if ($publisher !== null) {
+    $tg->request('setChatMenuButton', ['menu_button' => [
+        'type' => 'web_app', 'text' => 'Ochish', 'web_app' => ['url' => $config['webapp_url']],
+    ]]);
+}
+
 $offset = 0;
 while (true) {
     // Eslatmalar, ertalabki ro'yxat va bazaning kunlik nusxasi
     $bot->tick(__DIR__ . '/data/backup');
+    $publisher?->update($bot->publicSchedule($me['result']['username']));
 
     // Yangi xabarlarni so'raymiz (20 soniyagacha kutadi)
     $updates = $tg->request('getUpdates', ['offset' => $offset, 'timeout' => 20]);

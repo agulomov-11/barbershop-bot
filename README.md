@@ -39,11 +39,13 @@ va ish jadvalini shu botning o'zidan boshqaradi.
 | `src/Schedule.php` | Ish jadvali: kunlar, vaqtlar, tushlik |
 | `src/Database.php` | SQLite (`data/bot.sqlite`) |
 | `src/Telegram.php` | Telegram Bot API bilan aloqa (curl) |
+| `publish.php`, `src/Publisher.php` | Bo'sh/band jadvalini GitHub'dagi `jadval` tarmog'iga yuklaydi |
 | `docs/index.html` | Navbat oynasi (Telegram Mini App) |
 
 ## Navbat oynasi
 `docs/index.html` GitHub Pages orqali ochiladi, manzili `config.php` dagi `webapp_url` da.
 Bot jadvalni manzil ichida beradi: boshqa mijozlardan faqat bo'sh yoki band vaqt ko'rinadi, ism va telefon yo'q.
+Botdagi «Ochish» tugmasi uchun `publish_schedule` yoqiladi: sahifa jadvalni `jadval` tarmog'idan o'qiydi, unda ham ism va telefon yo'q.
 Tanlangan vaqtni bot qayta tekshiradi. `webapp_url` bo'sh bo'lsa, faqat tugmali usul ishlaydi.
 
 ## Doimiy ishlatish

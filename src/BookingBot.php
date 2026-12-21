@@ -72,6 +72,18 @@ class BookingBot
             return;
         }
 
+        // Sahifadagi tanlov: t.me/bot?start=n-0-20261223-1500 (xizmat, kun, vaqt) yoki start=my
+        if (preg_match('/^\/start n-(\d{1,2})-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)$/', $text, $m)) {
+            $this->db->clearState($userId);
+            $this->bookFromPage($chatId, $userId, (int) $m[1], "{$m[2]}-{$m[3]}-{$m[4]}", "{$m[5]}:{$m[6]}");
+            return;
+        }
+        if ($text === '/start my') {
+            $text = self::BTN_MY;
+        } elseif (str_starts_with($text, '/start ')) {
+            $text = '/start';
+        }
+
         // Menyu tugmalari har qanday bosqichda ishlaydi
         switch ($text) {
             case '/start':
@@ -666,18 +678,38 @@ class BookingBot
             $this->moveProblem($b) === null ? $this->config['max_changes'] - (int) $b['changes'] : 0,
         ], $this->db->upcoming($userId, $this->nowString()));
 
-        $json = json_encode([
+        $json = json_encode($this->pageData($days) + ['b' => $mine], JSON_UNESCAPED_UNICODE);
+
+        return $base . '?v=2&d=' . rtrim(strtr(base64_encode($json), '+/', '-_'), '=');
+    }
+
+    private function pageData(array $days): array
+    {
+        return [
             'n' => $this->config['shop_name'],
             'h' => "{$this->config['work_start']}–{$this->config['work_end']}",
             'l' => [$this->config['break_start'], $this->config['break_end']],
             'p' => $this->schedule->step(),
             's' => array_map(fn($s) => [$s['name'], $s['price'], $s['minutes']], $this->config['services']),
-            't' => $cells,
+            't' => $this->schedule->cells(),
             'd' => (object) $days,
-            'b' => $mine,
-        ], JSON_UNESCAPED_UNICODE);
+        ];
+    }
 
-        return $base . '?v=2&d=' . rtrim(strtr(base64_encode($json), '+/', '-_'), '=');
+    /**
+     * Hamma ko'ra oladigan jadval, «Ochish» tugmasi uchun. Mijozlar haqida hech narsa yo'q.
+     * O'tgan vaqt belgilanmaydi (uni sahifa o'zi hisoblaydi), aks holda fayl har yarim soatda o'zgarardi.
+     */
+    public function publicSchedule(string $botUsername): string
+    {
+        $days = [];
+        foreach ($this->openDates() as $date) {
+            $days[$date] = implode('', array_map(
+                fn($t) => $this->db->isFree($date, $t, $this->schedule->step()) ? '1' : '0',
+                $this->schedule->cells()
+            ));
+        }
+        return json_encode($this->pageData($days) + ['u' => $botUsername], JSON_UNESCAPED_UNICODE);
     }
 
     /** Tugma har safar yangidan yuboriladi, shunda ichidagi jadval yangi bo'ladi */
@@ -724,12 +756,17 @@ class BookingBot
             return;
         }
 
-        // Yangi navbat
+        $this->bookFromPage($chatId, $userId, is_int($in['svc'] ?? null) ? $in['svc'] : -1, $date, $time);
+    }
+
+    /** Sahifada tanlangan yangi navbat */
+    private function bookFromPage(int $chatId, int $userId, int $svc, string $date, string $time): void
+    {
         if ($this->limitReached($userId)) {
             $this->sendLimit($chatId, $userId);
             return;
         }
-        $service = is_int($in['svc'] ?? null) ? ($this->config['services'][$in['svc']] ?? null) : null;
+        $service = $this->config['services'][$svc] ?? null;
         if ($service === null || !$this->bookable($date, $time, $service['minutes'])) {
             $text = "Bu vaqt endi bo'sh emas. Jadval yangilandi, qaytadan tanlang 👇";
             if ($this->windowUrl($userId) !== null) {

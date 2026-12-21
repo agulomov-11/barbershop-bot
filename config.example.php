@@ -45,6 +45,10 @@ return [
     // Navbat oynasi (Mini App) manzili, https bilan. Bo'sh qolsa, tugmali usul ishlaydi.
     'webapp_url' => '',
 
+    // «Ochish» tugmasi uchun: bot bo'sh/band jadvalini GitHub'dagi "jadval" tarmog'iga yuklab turadi.
+    // Ism va telefon yuklanmaydi. Kompyuterda git sozlangan va repo ochiq (Public) bo'lishi kerak.
+    'publish_schedule' => false,
+
     // Xaritadagi joylashuv, masalan: ['lat' => 40.6200, 'lng' => 72.5100]
     'location' => null,
 ];

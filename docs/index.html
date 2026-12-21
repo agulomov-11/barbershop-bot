@@ -24,7 +24,7 @@ body {
   font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-text-size-adjust: 100%;
 }
-body.with-bar { padding-bottom: calc(128px + env(safe-area-inset-bottom)); }
+body.with-bar { padding-bottom: calc(156px + env(safe-area-inset-bottom)); }
 button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 button:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
 
@@ -98,6 +98,7 @@ h3 { margin: 16px 0 8px; font-size: 14px; font-weight: 500; color: var(--muted);
 .bar p { margin: 0 0 10px; font-size: 15px; min-height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .go { width: 100%; min-height: 50px; border: 0; border-radius: 12px; background: var(--navy); color: var(--on-navy); font-weight: 600; }
 .back { margin-top: 20px; }
+.bar .hint { margin: 8px 0 0; font-size: 13px; color: var(--muted); text-align: center; }
 .go:disabled { background: var(--line); color: var(--muted); cursor: default; }
 @media (max-width: 340px) { .times { grid-template-columns: repeat(3, 1fr); } }
 </style>
@@ -141,6 +142,7 @@ h3 { margin: 16px 0 8px; font-size: 14px; font-weight: 500; color: var(--muted);
   <div>
     <p id="summary" aria-live="polite"></p>
     <button class="go" id="go" type="button" disabled>Davom etish</button>
+    <p class="hint" id="hint" hidden>Botga o'tasiz, u yerda «Start» ni bosing</p>
   </div>
 </footer>
 
@@ -187,7 +189,35 @@ const parseDay = iso => { const [y, m, d] = iso.split('-').map(Number); return n
 const longDay = iso => { const d = parseDay(iso); return d.getDate() + '-' + MONTHS[d.getMonth()]; };
 const tick = () => { if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged(); };
 
-const data = readData();
+// Vaqt doim Toshkent bo'yicha (UTC+5), telefon qaysi mamlakatda bo'lishidan qat'i nazar
+const [today, clock] = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 16).split('T');
+
+// «Ochish» tugmasi: ma'lumotsiz ochiladi, jadvalni GitHub'dan o'qiydi. Unda faqat bo'sh/band bor.
+async function loadPublic() {
+  const owner = location.hostname.split('.')[0], repo = location.pathname.split('/')[1];
+  const urls = [
+    `https://api.github.com/repos/${owner}/${repo}/contents/jadval.json?ref=jadval`, // yangiroq, lekin soatiga cheklangan
+    `https://raw.githubusercontent.com/${owner}/${repo}/jadval/jadval.json`          // 5 daqiqagacha kechikadi
+  ];
+  for (const url of urls) {
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8000);
+    try {
+      const res = await fetch(url, { headers: { Accept: 'application/vnd.github.raw+json' }, signal: stop.signal });
+      if (!res.ok) continue;
+      const got = await res.json(), days = {};
+      for (const [iso, mask] of Object.entries(got.d)) {
+        if (iso > today) days[iso] = mask;
+        if (iso === today) days[iso] = [...mask].map((c, i) => got.t[i] <= clock ? '-' : c).join('');
+      }
+      if (Object.keys(days).length) return { ...got, d: days, b: [] };
+    } catch (e) { /* keyingi manzilni sinaymiz */ }
+    finally { clearTimeout(timer); }
+  }
+  return null;
+}
+
+let data = readData();
+let shared = false; // jadval ochiq fayldan olindi, tanlov botga havola orqali qaytadi
 const pick = { svc: null, date: null, time: null };
 let tab = 'new';
 let moving = null; // vaqti o'zgartirilayotgan navbat
@@ -308,10 +338,11 @@ function render() {
   const booking = tab === 'new' || moving !== null;
   $('title').textContent = moving ? "Vaqtni o'zgartirish" : data.n;
   $('sub').textContent = moving ? 'Yangi kun va vaqtni tanlang' : 'Ish vaqti ' + data.h;
-  $('tabs').hidden = moving !== null || !data.b.length;
+  $('tabs').hidden = moving !== null || !(data.b.length || shared);
   $('tabNew').setAttribute('aria-selected', tab === 'new');
   $('tabMine').setAttribute('aria-selected', tab === 'mine');
-  $('tabMine').textContent = `Navbatlarim (${data.b.length})`;
+  $('tabMine').textContent = shared ? 'Navbatlarim' : `Navbatlarim (${data.b.length})`;
+  $('hint').hidden = !shared;
   $('booking').hidden = $('bar').hidden = !booking;
   $('mine').hidden = booking;
   document.body.classList.toggle('with-bar', booking);
@@ -337,7 +368,21 @@ function render() {
     : longDay(pick.date) + ', ' + range(pick.time, min) + (moving ? '' : ', ' + data.s[pick.svc][0]);
 }
 
+function toBot(start) {
+  const link = `https://t.me/${data.u}?start=${start}`;
+  if (tg && tg.platform && tg.platform !== 'unknown') {
+    tg.openTelegramLink(link);
+    setTimeout(() => tg.close(), 300);
+  } else {
+    location.href = link;
+  }
+}
+
 function send(payload) {
+  if (shared) {
+    toBot(`n-${payload.svc}-${payload.date.replace(/-/g, '')}-${payload.time.replace(':', '')}`);
+    return;
+  }
   if (!tg || !tg.platform || tg.platform === 'unknown') {
     $('bar').hidden = false;
     $('summary').textContent = 'Bu oynani Telegram botdan oching';
@@ -346,26 +391,32 @@ function send(payload) {
   tg.sendData(JSON.stringify(payload)); // bot hammasini qayta tekshiradi
 }
 
-// Tugma ichidagi jadval kecha yoki undan oldin yuborilgan bo'lsa, u endi noto'g'ri
-const now = new Date();
-const today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-const stale = data !== null && Object.keys(data.d).some(iso => iso < today);
+async function start() {
+  // Tugma ichidagi jadval yo'q yoki eskirgan bo'lsa, ochiq jadvalni olamiz
+  if (!data || Object.keys(data.d).some(iso => iso < today)) {
+    $('title').textContent = document.title;
+    $('sub').textContent = 'Jadval yuklanmoqda…';
+    data = await loadPublic();
+    shared = data !== null;
+  }
+  if (!data) {
+    $('title').textContent = 'Jadval ochilmadi';
+    $('sub').textContent = 'Botga qayting va «Navbatga yozilish» tugmasini bosing. Yangi jadval ochiladi.';
+    $('back').hidden = !tg || !tg.platform || tg.platform === 'unknown';
+    $('back').onclick = () => tg.close();
+    return;
+  }
 
-if (!data || stale) {
-  $('title').textContent = 'Jadval eskirgan';
-  $('sub').textContent = 'Botga qayting va «Navbatga yozilish» tugmasini bosing. Yangi jadval ochiladi.';
-  $('back').hidden = !tg || !tg.platform || tg.platform === 'unknown';
-  $('back').onclick = () => tg.close();
-} else {
   document.title = data.n;
   $('tabNew').onclick = () => { tab = 'new'; tick(); render(); };
-  $('tabMine').onclick = () => { tab = 'mine'; tick(); render(); };
+  $('tabMine').onclick = () => { if (shared) { toBot('my'); return; } tab = 'mine'; tick(); render(); };
   $('stopMove').onclick = () => { moving = null; pick.date = pick.time = null; tab = 'mine'; tick(); render(); };
   $('go').onclick = () => send(moving
     ? { move: moving.id, date: pick.date, time: pick.time }
     : { svc: pick.svc, date: pick.date, time: pick.time });
   render();
 }
+start();
 </script>
 </body>
 </html>
