@@ -20,8 +20,10 @@ if (-not $owned) { exit }
 $phpExe = 'C:\xampp\php\php.exe'
 if (-not (Test-Path $phpExe)) { $phpExe = 'php' }
 
+# Manzilni 1.1.1.1 dan so'raymiz. Oddiy DNS'dan juda erta so'ralsa, u "bunday manzil yo'q" deb eslab qoladi
+# va shu tarmoqdagi telefonlarda ham sahifa bir muddat ochilmaydi.
 function Test-Api($url) {
-    $answer = & curl.exe -s -m 10 $url
+    $answer = & curl.exe -s -m 10 --doh-url https://1.1.1.1/dns-query $url
     return ($answer -like '*"service":"navbat"*')
 }
 
