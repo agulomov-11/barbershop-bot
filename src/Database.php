@@ -134,10 +134,17 @@ class Database
         return true;
     }
 
-    /** Navbat qo'shadi. Vaqt band bo'lib qolgan bo'lsa null qaytaradi. */
-    public function addBooking(array $b): ?int
+    /**
+     * Navbat qo'shadi. Vaqt band bo'lib qolgan bo'lsa null qaytaradi.
+     * $maxActive berilsa, mijozning kelgusi navbatlari shu songa yetganda 0 qaytaradi.
+     * Ikkalasi ham bitta qulf ostida tekshiriladi, ikki so'rov bir vaqtda kelsa ham chegaradan oshmaydi.
+     */
+    public function addBooking(array $b, int $maxActive = 0, string $now = ''): ?int
     {
-        return $this->locked(function () use ($b) {
+        return $this->locked(function () use ($b, $maxActive, $now) {
+            if ($maxActive > 0 && count($this->upcoming((int) $b['user_id'], $now)) >= $maxActive) {
+                return 0;
+            }
             if (!$this->isFree($b['date'], $b['time'], $b['minutes'])) {
                 return null;
             }

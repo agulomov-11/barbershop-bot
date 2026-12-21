@@ -255,8 +255,13 @@ const parseDay = iso => { const [y, m, d] = iso.split('-').map(Number); return n
 const longDay = iso => { const d = parseDay(iso); return d.getDate() + '-' + MONTHS[d.getMonth()]; };
 const tick = () => { if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged(); };
 
-// Vaqt doim Toshkent bo'yicha (UTC+5), telefon qaysi mamlakatda bo'lishidan qat'i nazar
-const [today, clock] = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 16).split('T');
+// Vaqt doim sartaroshxona bo'yicha, telefon qaysi mamlakatda bo'lishidan qat'i nazar.
+// Bot farqni 'z' da daqiqada beradi (config'dagi timezone), u bo'lmasa Toshkent (UTC+5).
+let today, clock;
+function setClock(z) {
+  [today, clock] = new Date(Date.now() + (Number.isInteger(z) ? z : 300) * 60e3).toISOString().slice(0, 16).split('T');
+}
+setClock();
 
 // «Ochish» tugmasi: ma'lumotsiz ochiladi, ochiq jadvalni o'qiydi. Unda faqat bo'sh/band bor.
 async function loadPublic() {
@@ -277,6 +282,7 @@ async function loadPublic() {
       const res = await fetch(url, { headers: fixed ? {} : { Accept: 'application/vnd.github.raw+json' }, signal: stop.signal });
       if (!res.ok) continue;
       const got = await res.json(), days = {};
+      setClock(got.z);
       for (const [iso, mask] of Object.entries(got.d)) {
         if (iso > today) days[iso] = mask;
         if (iso === today) days[iso] = [...mask].map((c, i) => got.t[i] <= clock ? '-' : c).join('');
@@ -304,6 +310,7 @@ async function callBot(url, payload) {
 }
 
 let data = readData();
+if (data) setClock(data.z);
 let live = '';      // bot manzili: sahifa hammasini o'zi bajaradi
 let filling = false; // ism va telefon formasi ochiq
 let asking = 0;     // bekor qilish tasdig'i so'ralayotgan navbat

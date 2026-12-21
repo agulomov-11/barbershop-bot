@@ -199,7 +199,7 @@ class BookingBot
             . "📍 {$this->e($c['address'])}\n"
             . "📞 {$this->e($c['shop_phone'])}\n"
             . "🕙 {$c['work_start']}–{$c['work_end']}, tushlik {$c['break_start']}–{$c['break_end']}\n"
-            . "🗓 Yakshanba odatda dam olish kuni\n\n"
+            . $this->daysOffText()
             . "💰 <b>Narxlar</b>";
         foreach ($this->config['services'] as $s) {
             $text .= "\n• {$this->e($s['name'])}: <b>{$this->price($s['price'])}</b>, {$this->duration($s['minutes'])}";
@@ -358,8 +358,14 @@ class BookingBot
             'name' => $d['name'], 'phone' => $d['phone'], 'note' => $d['note'],
             'service' => $d['service'], 'price' => $d['price'], 'minutes' => $d['minutes'],
             'date' => $d['date'], 'time' => $d['time'],
-        ] + $this->reminderFlags($d['date'], $d['time']));
+        ] + $this->reminderFlags($d['date'], $d['time']), $this->config['max_active_bookings'], $this->nowString());
 
+        if ($id === 0) { // shu orada sahifadan ham navbat olgan
+            $this->tg->answerCallback($cb['id']);
+            $this->tg->editMessage($chatId, $messageId, "Navbat olinmadi.");
+            $this->sendLimit($chatId, $userId);
+            return;
+        }
         if ($id === null) {
             // Shu orada vaqt band bo'ldi yoki o'tib ketdi: xizmat o'sha, faqat vaqt qayta tanlanadi
             $this->tg->answerCallback($cb['id'], "Afsus, bu vaqt band bo'lib qoldi. Boshqasini tanlang.", true);
@@ -712,8 +718,12 @@ class BookingBot
 
     private function cancelByClient(array $cb, int $chatId, int $messageId, int $userId, array $b): void
     {
-        $this->db->cancelBooking((int) $b['id'], 'client');
         $this->db->clearState($userId);
+        if (!$this->db->cancelBooking((int) $b['id'], 'client')) { // shu orada usta bekor qilgan
+            $this->tg->answerCallback($cb['id']);
+            $this->tg->editMessage($chatId, $messageId, "❌ Bu navbat bekor qilingan.");
+            return;
+        }
         $this->tg->answerCallback($cb['id'], "Navbat bekor qilindi");
         $this->tg->editMessage($chatId, $messageId, "❌ <b>Navbat bekor qilindi</b>\n\n🗓 {$this->when($b)}\n\nYana kelmoqchi bo'lsangiz: " . $this->buttonName(self::BTN_BOOK));
 
@@ -752,13 +762,20 @@ class BookingBot
     {
         $days = [];
         foreach ($this->openDates() as $date) {
+            $taken       = $this->takenRows($date);
             $days[$date] = implode('', array_map(fn($t) => match (true) {
-                $this->schedule->isPast($date, $t)                    => '-',
-                $this->db->isFree($date, $t, $this->schedule->step()) => '1',
-                default                                               => '0',
+                $this->schedule->isPast($date, $t)      => '-',
+                $this->covering($taken, $t) === null    => '1',
+                default                                 => '0',
             }, $this->schedule->cells()));
         }
         return $days;
+    }
+
+    /** Kunning navbatlari va yopilgan vaqtlari. Bir marta o'qiladi, keyin har katak xotirada tekshiriladi. */
+    private function takenRows(string $date): array
+    {
+        return array_merge($this->db->dayBookings($date), $this->db->blocks($date));
     }
 
     /** [[id, sana, vaqt, xizmat, daqiqa, necha marta o'zgartira oladi, bekor qilishga kechmi, kelishini tasdiqlash]] */
@@ -783,6 +800,7 @@ class BookingBot
             's' => array_map(fn($s) => [$s['name'], $s['price'], $s['minutes']], $this->config['services']),
             't' => $this->schedule->cells(),
             'd' => (object) $days,
+            'z' => intdiv($this->schedule->now()->getOffset(), 60), // vaqt mintaqasi, daqiqada (Toshkent: 300)
         ];
     }
 
@@ -794,8 +812,9 @@ class BookingBot
     {
         $days = [];
         foreach ($this->openDates() as $date) {
+            $taken       = $this->takenRows($date);
             $days[$date] = implode('', array_map(
-                fn($t) => $this->db->isFree($date, $t, $this->schedule->step()) ? '1' : '0',
+                fn($t) => $this->covering($taken, $t) === null ? '1' : '0',
                 $this->schedule->cells()
             ));
         }
@@ -974,6 +993,17 @@ class BookingBot
         }
         $rows[] = [['text' => '❌ Bekor qilish', 'callback_data' => "del:{$b['id']}"]];
         return [$text, ['inline_keyboard' => $rows]];
+    }
+
+    /** config'dagi days_off dan: "🗓 Yakshanba odatda dam olish kuni" */
+    private function daysOffText(): string
+    {
+        $names = $this->schedule->weekdayNames($this->config['days_off']);
+        return match (count($names)) {
+            0       => "🗓 Haftada 7 kun ishlaymiz\n\n",
+            1       => "🗓 {$names[0]} odatda dam olish kuni\n\n",
+            default => '🗓 ' . implode(', ', $names) . " odatda dam olish kunlari\n\n",
+        };
     }
 
     private function rulesText(): string

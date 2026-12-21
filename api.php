@@ -44,13 +44,14 @@ if ($user === null) {
     answer(401, ['ok' => false, 'error' => 'Botdan qayta oching']);
 }
 
+ob_start(); // Telegram.php xatolarni ekranga yozadi, javobga aralashmasin
 try {
-    $bot = new BookingBot(new Telegram($config['token']), new Database(__DIR__ . '/data/bot.sqlite'), new Schedule($config), $config);
-    ob_start(); // Telegram.php xatolarni ekranga yozadi, javobga aralashmasin
+    $bot    = new BookingBot(new Telegram($config['token']), new Database(__DIR__ . '/data/bot.sqlite'), new Schedule($config), $config);
     $result = $bot->page($user, $in);
     ob_end_clean();
     answer(200, $result);
 } catch (Throwable $e) {
+    ob_end_clean(); // xato bo'lsa ham javob toza JSON bo'lib qolsin
     error_log("api: {$e->getMessage()} ({$e->getFile()}:{$e->getLine()})");
     answer(500, ['ok' => false, 'error' => "Xatolik bo'ldi. Botdan urinib ko'ring."]);
 }

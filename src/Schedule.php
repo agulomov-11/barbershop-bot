@@ -129,6 +129,13 @@ class Schedule
         return self::WEEKDAYS[(int) $day->format('N')] . ', ' . $day->format('j') . '-' . self::MONTHS[(int) $day->format('n')];
     }
 
+    /** [7] → ['Yakshanba'] */
+    public function weekdayNames(array $days): array
+    {
+        $days = array_values(array_intersect(array_keys(self::WEEKDAYS), $days));
+        return array_map(fn($d) => self::WEEKDAYS[$d], $days);
+    }
+
     /** 'Bugun, 14-dekabr', 'Ertaga, 15-dekabr' yoki 'Chorshanba, 16-dekabr' */
     public function nearLabel(string $date): string
     {

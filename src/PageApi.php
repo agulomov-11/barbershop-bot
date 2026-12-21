@@ -171,7 +171,11 @@ trait PageApi
             return $b;
         }
         $b += ['user_id' => $userId, 'username' => is_string($user['username'] ?? null) ? $user['username'] : null];
-        if ($this->db->addBooking($b + $this->reminderFlags($b['date'], $b['time'])) === null) {
+        $id = $this->db->addBooking($b + $this->reminderFlags($b['date'], $b['time']), $this->config['max_active_bookings'], $this->nowString());
+        if ($id === 0) {
+            return "Sizda {$this->config['max_active_bookings']} ta navbat bor, bundan ko'p olib bo'lmaydi.";
+        }
+        if ($id === null) {
             return "Bu vaqt band bo'lib qoldi. Boshqasini tanlang.";
         }
         $this->db->saveClient($userId, $b['name'], $b['phone']);
