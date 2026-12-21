@@ -6,17 +6,77 @@
  */
 trait PageApi
 {
+    /** Amal natijasi, javobga qo'shiladi: 'info' matni yoki 'calls' qo'ng'iroq ro'yxati */
+    private array $pageExtra = [];
+
     public function page(array $user, array $in): array
     {
         $userId = (int) $user['id'];
-        $error  = match ($in['action'] ?? '') {
-            'load'   => null,
-            'book'   => $this->isAdmin($userId) ? $this->pageAddClient($in) : $this->pageBook($user, $in),
-            'move'   => $this->pageMove($userId, $in),
-            'cancel' => $this->pageCancel($userId, $in),
-            default  => "Noma'lum so'rov",
+        $action = is_string($in['action'] ?? null) ? $in['action'] : '';
+        $this->pageExtra = [];
+        $error = match (true) {
+            $action === 'load'         => null,
+            $this->isAdmin($userId)    => $this->pageAdmin($action, $in),
+            $action === 'book'         => $this->pageBook($user, $in),
+            $action === 'move'         => $this->pageMove($userId, $in),
+            $action === 'cancel'       => $this->pageCancel($userId, $in),
+            $action === 'coming'       => $this->pageComing($userId, $in),
+            default                    => "Noma'lum so'rov",
         };
-        return ['ok' => $error === null, 'error' => $error] + $this->pageState($userId);
+        return ['ok' => $error === null, 'error' => $error] + $this->pageExtra + $this->pageState($userId);
+    }
+
+    /** Usta amallari. Bu yerga faqat admin_id dagi odam keladi. */
+    private function pageAdmin(string $action, array $in): ?string
+    {
+        if ($action === 'book') {
+            return $this->pageAddClient($in);
+        }
+
+        if ($action === 'move' || $action === 'cancel') {
+            $b = is_int($in['id'] ?? null) ? $this->db->booking($in['id']) : null;
+            if ($b === null || $b['status'] !== 'active' || $this->schedule->isPast($b['date'], $b['time'])) {
+                return "Bu navbat topilmadi.";
+            }
+            if ($action === 'move') {
+                return $this->pageMoveTo($b, $in, false);
+            }
+            if (!$this->db->cancelBooking((int) $b['id'], 'admin')) {
+                return "Bu navbat topilmadi.";
+            }
+            $this->pageExtra = ['info' => $this->tellClient($b, $this->cancelledByShop($b))];
+            return null;
+        }
+
+        $date = is_string($in['date'] ?? null) ? $in['date'] : '';
+        if (!in_array($date, $this->schedule->dates(), true)) {
+            return "Bu kun ro'yxatda yo'q.";
+        }
+        switch ($action) {
+            case 'slot': // 'closed' aniq aytiladi, shunda ikki marta bosilsa ham natija bir xil
+                $time = is_string($in['time'] ?? null) ? $in['time'] : '';
+                if (!in_array($time, $this->schedule->cells(), true)) {
+                    return "Bu vaqt jadvalda yo'q.";
+                }
+                $closed = $this->covering($this->db->blocks($date), $time) !== null;
+                if ($closed === (bool) ($in['closed'] ?? false)) {
+                    return null;
+                }
+                [$text, $failed] = $this->toggleSlot($date, $time);
+                return $failed ? $text : null;
+            case 'open':
+                $this->db->setDay($date, true);
+                return null;
+            case 'close': // mijozlar bo'lsa, ular joyida qoladi
+                $this->db->setDay($date, false);
+                return null;
+            case 'closeall':
+                $this->pageExtra = ['calls' => array_map(fn($r) => [
+                    'time' => $r[0]['time'], 'name' => $r[0]['name'], 'phone' => $r[0]['phone'], 'sent' => $r[1],
+                ], $this->cancelDay($date))];
+                return null;
+        }
+        return "Noma'lum so'rov";
     }
 
     private function pageState(int $userId): array
@@ -26,12 +86,20 @@ trait PageApi
             'me'    => $this->db->client($userId),
             'x'     => $this->config['max_active_bookings'],
             'phone' => $this->config['shop_phone'],
+            'place' => $this->config['address'],
+            'map'   => empty($this->config['location']['lat']) ? null : $this->config['location'],
+            'rules' => [
+                'changes' => $this->config['max_changes'],
+                'late'    => $this->config['late_cancel_hours'],
+            ],
             'admin' => $this->isAdmin($userId),
         ];
         if ($state['admin']) {
             $state['b']   = [];
             $state['me']  = null; // usta boshqa odamni yozadi, forma bo'sh tursin
+            $state['w']   = $this->pageWork();
             $state['all'] = array_map(fn($b) => [
+                'id'      => (int) $b['id'],
                 'date'    => $b['date'],
                 'time'    => $b['time'],
                 'minutes' => (int) $b['minutes'],
@@ -44,6 +112,26 @@ trait PageApi
             ], $this->db->bookingsFrom($this->schedule->today()));
         }
         return $state;
+    }
+
+    /** Ish jadvali, 7 kun: open va har yarim soat: '-' o'tgan, 'c' mijoz, 'x' yopilgan, '1' bo'sh */
+    private function pageWork(): array
+    {
+        $work = [];
+        foreach ($this->schedule->dates() as $date) {
+            $bookings    = $this->db->dayBookings($date);
+            $blocks      = $this->db->blocks($date);
+            $work[$date] = [
+                'open'  => $this->isOpen($date),
+                'cells' => implode('', array_map(fn($t) => match (true) {
+                    $this->schedule->isPast($date, $t)          => '-',
+                    $this->covering($bookings, $t) !== null     => 'c',
+                    $this->covering($blocks, $t) !== null       => 'x',
+                    default                                     => '1',
+                }, $this->schedule->cells())),
+            ];
+        }
+        return $work;
     }
 
     /** Formadagi ma'lumot. Xato bo'lsa matn, bo'lmasa navbat ma'lumoti qaytadi. */
@@ -115,10 +203,11 @@ trait PageApi
         if ($b === null) {
             return "Bu navbat topilmadi.";
         }
-        $problem = $this->moveProblem($b);
-        if ($problem !== null) {
-            return $problem;
-        }
+        return $this->moveProblem($b) ?? $this->pageMoveTo($b, $in, true);
+    }
+
+    private function pageMoveTo(array $b, array $in, bool $byClient): ?string
+    {
         $date = is_string($in['date'] ?? null) ? $in['date'] : '';
         $time = is_string($in['time'] ?? null) ? $in['time'] : '';
         if ($date === $b['date'] && $time === $b['time']) {
@@ -128,12 +217,26 @@ trait PageApi
             return "Bu vaqt endi bo'sh emas. Boshqasini tanlang.";
         }
         $flags = $this->reminderFlags($date, $time);
-        if (!$this->db->moveBooking((int) $b['id'], $date, $time, true, $flags['day_reminded'], $flags['reminded'])) {
-            return "Bu vaqt band bo'lib qoldi. Eski navbatingiz joyida.";
+        if (!$this->db->moveBooking((int) $b['id'], $date, $time, $byClient, $flags['day_reminded'], $flags['reminded'])) {
+            return "Bu vaqt band bo'lib qoldi. Eski navbat joyida.";
         }
         $new = $this->db->booking((int) $b['id']);
-        $this->tg->sendMessage($userId, "✅ <b>Navbat vaqti o'zgardi</b>\n\nEski: {$this->when($b)}\nYangi: <b>{$this->when($new)}</b>");
+        if (!$byClient) {
+            $this->pageExtra = ['info' => $this->tellClient($new, $this->movedByShop($new, $this->when($b)))];
+            return null;
+        }
+        $this->tg->sendMessage((int) $b['user_id'], "✅ <b>Navbat vaqti o'zgardi</b>\n\nEski: {$this->when($b)}\nYangi: <b>{$this->when($new)}</b>");
         $this->notifyMoved($new, $this->when($b));
+        return null;
+    }
+
+    private function pageComing(int $userId, array $in): ?string
+    {
+        $b = $this->pageOwn($userId, $in);
+        if ($b === null) {
+            return "Bu navbat topilmadi.";
+        }
+        $this->db->markComing((int) $b['id']);
         return null;
     }
 

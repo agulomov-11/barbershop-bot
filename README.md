@@ -1,7 +1,7 @@
 # 💈 Arslonbek Barbershop: navbatga yozilish boti (PHP)
 
 Telegram bot: mijoz xizmat, kun va vaqtni tanlab navbatga yoziladi. Usta hamma navbatni
-va ish jadvalini shu botning o'zidan boshqaradi.
+va ish jadvalini sahifadan boshqaradi. Bot chatida faqat xabarlar va «📅 Ochish» tugmasi turadi.
 
 ## Ishga tushirish
 1. PHP 8.1+ (`curl`, `pdo_sqlite`, `mbstring` kengaytmalari bilan)
@@ -51,6 +51,7 @@ va ish jadvalini shu botning o'zidan boshqaradi.
 - `api.php` internetga Cloudflare tunneli orqali chiqadi (`deploy/windows/run-tunnel.ps1`).
   Buning uchun [cloudflared](https://github.com/cloudflare/cloudflared/releases) ni `data/bin/cloudflared.exe` ga qo'ying.
 - Tunnel yoki bot ishlamasa, sahifa faqat ochiq jadvalni ko'rsatadi va tanlangan vaqtni botga havola bilan yuboradi.
+- Zaxira: sahifa ochilmay qolsa, usta botga `/panel` yozib, ish jadvalini chatdagi tugmalar bilan boshqara oladi.
 
 ## Doimiy ishlatish
 **Server (24/7):** [DEPLOY.md](DEPLOY.md)

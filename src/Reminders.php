@@ -49,7 +49,7 @@ trait Reminders
         $delivered = false;
         foreach ($this->adminIds() as $id) {
             foreach ($this->dayListMessages($today) as $i => $text) {
-                $result    = $this->tg->sendMessage($id, ($i === 0 ? "☀️ <b>Bugungi ishlar</b>\n\n" : '') . $text);
+                $result    = $this->tg->sendMessage($id, ($i === 0 ? "☀️ <b>Bugungi ishlar</b>\n\n" : '') . $text, $this->openButton('mine'));
                 $delivered = $delivered || $result !== [];
             }
         }
@@ -68,10 +68,12 @@ trait Reminders
         foreach ($this->db->dueDayReminders($this->schedule->tomorrow()) as $b) {
             $canMove = $this->moveProblem($b) === null;
             $rows    = [[['text' => '👍 Kelaman', 'callback_data' => "ok:{$b['id']}"]]];
-            if ($canMove) {
+            if ($canMove && !$this->pageMode()) {
                 $rows[] = [['text' => "🔄 Vaqtini o'zgartirish", 'callback_data' => "mv:{$b['id']}"]];
             }
-            $rows[] = [['text' => '❌ Bekor qilish', 'callback_data' => "del:{$b['id']}"]];
+            $rows[] = $this->pageMode()
+                ? $this->openButton('mine')['inline_keyboard'][0]
+                : [['text' => '❌ Bekor qilish', 'callback_data' => "del:{$b['id']}"]];
 
             $result = $this->tg->sendMessage(
                 (int) $b['user_id'],
@@ -93,7 +95,7 @@ trait Reminders
             $result = $this->tg->sendMessage(
                 (int) $b['user_id'],
                 "⏰ <b>Navbatingizga {$this->timeLeft($b)} qoldi</b>\n\n🗓 {$this->when($b)}\n📍 {$this->e($this->config['address'])}\n📞 {$this->e($this->config['shop_phone'])}",
-                ['inline_keyboard' => [[['text' => '❌ Kela olmayman', 'callback_data' => "del:{$b['id']}"]]]]
+                $this->openButton('mine') ?? ['inline_keyboard' => [[['text' => '❌ Kela olmayman', 'callback_data' => "del:{$b['id']}"]]]]
             );
             if ($result !== []) {
                 $this->db->markReminded((int) $b['id']);

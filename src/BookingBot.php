@@ -22,6 +22,7 @@ class BookingBot
     private const BTN_CLASSIC = '📝 Oynasiz yozilish';
     private const BTN_HOME    = '⬅️ Bosh menyu';
     private const BTN_SKIP    = '➡️ Izohsiz davom etish';
+    private const BTN_OPEN    = '📅 Ochish'; // sahifani ochadi
 
     // Usta tugmalari
     private const BTN_ALL      = '📒 Barcha navbatlar';
@@ -79,10 +80,32 @@ class BookingBot
             $this->bookFromPage($chatId, $userId, (int) $m[1], "{$m[2]}-{$m[3]}-{$m[4]}", "{$m[5]}:{$m[6]}");
             return;
         }
-        if ($text === '/start my') {
-            $text = self::BTN_MY;
-        } elseif (str_starts_with($text, '/start ')) {
+        if ($text === '/start my') { // sahifa botga ulana olmaganda shu yerga yuboradi
+            $this->db->clearState($userId);
+            $this->sendMyBookings($chatId, $userId);
+            return;
+        }
+        if (str_starts_with($text, '/start ')) {
             $text = '/start';
+        }
+
+        // Hamma ish sahifada: chatda faqat xabarlar va «Ochish» tugmasi
+        if ($this->pageMode()) {
+            if ($text === '/panel' && $this->isAdmin($userId)) { // zaxira: sahifa ishlamay qolsa
+                $this->db->clearState($userId);
+                $this->tg->sendMessage($chatId, "🔑 Zaxira tugmalar. Yopish uchun: /start", [
+                    'keyboard' => $this->adminMenuRows(), 'resize_keyboard' => true,
+                ]);
+                return;
+            }
+            if (in_array($text, ['/start', self::BTN_HOME, self::BTN_BOOK, self::BTN_MY, self::BTN_INFO, self::BTN_WINDOW, self::BTN_CLASSIC], true)) {
+                $this->db->clearState($userId);
+                $this->tg->sendMessage($chatId, $text === '/start'
+                    ? "Assalomu alaykum, <b>{$this->e($message['from']['first_name'] ?? '')}</b>! 💈\n<b>{$this->e($this->config['shop_name'])}</b> ga xush kelibsiz."
+                    : "Endi hammasi sahifada.", ['remove_keyboard' => true]);
+                $this->sendOpen($chatId, $userId);
+                return;
+            }
         }
 
         // Menyu tugmalari har qanday bosqichda ishlaydi
@@ -125,8 +148,37 @@ class BookingBot
             'note'   => $this->receiveNote($chatId, $userId, $text, $state['data']),
             'aname'  => $this->receiveAdminName($chatId, $userId, $text, $state['data']),
             'aphone' => $this->receiveAdminPhone($chatId, $userId, $message, $state['data']),
-            default  => $this->tg->sendMessage($chatId, "Iltimos, menyudan tanlang 👇", $this->mainMenu($userId)),
+            default  => $this->pageMode()
+                ? $this->sendOpen($chatId, $userId)
+                : $this->tg->sendMessage($chatId, "Iltimos, menyudan tanlang 👇", $this->mainMenu($userId)),
         };
+    }
+
+    /** Sahifa yoqilganmi (config: publish_schedule va webapp_url) */
+    private function pageMode(): bool
+    {
+        return !empty($this->config['publish_schedule']) && !empty($this->config['webapp_url']);
+    }
+
+    private function sendOpen(int $chatId, int $userId): void
+    {
+        $this->tg->sendMessage($chatId, $this->isAdmin($userId)
+            ? "Hamma navbatlar, mijoz qo'shish va ish jadvali shu yerda 👇"
+            : "Navbat olish, vaqtini o'zgartirish va bekor qilish shu yerda 👇", $this->openButton());
+    }
+
+    /** Sahifani ochadigan tugma. $tab: 'mine' bo'lsa navbatlar ochiladi. */
+    private function openButton(string $tab = ''): ?array
+    {
+        return !$this->pageMode() ? null : ['inline_keyboard' => [[[
+            'text' => self::BTN_OPEN, 'web_app' => ['url' => $this->config['webapp_url'] . ($tab !== '' ? "?tab={$tab}" : '')],
+        ]]]];
+    }
+
+    /** Matnda ko'rsatiladigan tugma nomi */
+    private function buttonName(string $chatButton): string
+    {
+        return '«' . ($this->pageMode() ? self::BTN_OPEN : $chatButton) . '»';
     }
 
     private function sendWelcome(int $chatId, int $userId, string $firstName): void
@@ -189,7 +241,7 @@ class BookingBot
         $this->tg->sendMessage(
             $chatId,
             "Sizda {$this->config['max_active_bookings']} ta navbat bor, bundan ko'p olib bo'lmaydi.\n"
-            . "Vaqtini o'zgartirish yoki bekor qilish: «" . self::BTN_MY . "»",
+            . "Vaqtini o'zgartirish yoki bekor qilish: " . $this->buttonName(self::BTN_MY),
             $this->mainMenu($userId)
         );
     }
@@ -368,10 +420,6 @@ class BookingBot
             case 'day':
             case 'time':
                 $this->pick($cb, $chatId, $messageId, $userId, $action, $value);
-                return;
-            case 'classic':
-                $this->tg->answerCallback($cb['id']);
-                $this->startBooking($chatId, $userId, false);
                 return;
             case 'busy':
                 $this->tg->answerCallback($cb['id'], "🔴 Bu vaqt band. 🟢 bo'sh vaqtni tanlang.", true);
@@ -612,8 +660,8 @@ class BookingBot
         $new = $this->db->booking($d['id']);
 
         if ($byAdmin) {
-            $sent = $this->tellClient($new, "🔄 <b>Usta navbatingiz vaqtini o'zgartirdi</b>\n\nEski: {$d['old']}\nYangi: <b>{$this->when($new)}</b>\n\n"
-                . "To'g'ri kelmasa, qo'ng'iroq qiling: {$this->e($this->config['shop_phone'])}");
+            $sent = $this->tellClient($new, $this->movedByShop($new, $d['old']));
+
             [$text, $kb] = $this->adminCard($new);
             $this->show($chatId, $messageId, ["🔄 <b>Vaqt o'zgardi.</b> {$sent}\n\n{$text}", $kb]);
             return;
@@ -621,6 +669,12 @@ class BookingBot
         [$text, $kb] = $this->myCard($new);
         $this->show($chatId, $messageId, ["✅ <b>Vaqt o'zgardi!</b>\n\n{$text}", $kb]);
         $this->notifyMoved($new, $d['old']);
+    }
+
+    private function movedByShop(array $new, string $old): string
+    {
+        return "🔄 <b>Usta navbatingiz vaqtini o'zgartirdi</b>\n\nEski: {$old}\nYangi: <b>{$this->when($new)}</b>\n\n"
+            . "To'g'ri kelmasa, qo'ng'iroq qiling: {$this->e($this->config['shop_phone'])}";
     }
 
     private function notifyMoved(array $new, string $old): void
@@ -661,7 +715,7 @@ class BookingBot
         $this->db->cancelBooking((int) $b['id'], 'client');
         $this->db->clearState($userId);
         $this->tg->answerCallback($cb['id'], "Navbat bekor qilindi");
-        $this->tg->editMessage($chatId, $messageId, "❌ <b>Navbat bekor qilindi</b>\n\n🗓 {$this->when($b)}\n\nYana kelmoqchi bo'lsangiz: «" . self::BTN_BOOK . "»");
+        $this->tg->editMessage($chatId, $messageId, "❌ <b>Navbat bekor qilindi</b>\n\n🗓 {$this->when($b)}\n\nYana kelmoqchi bo'lsangiz: " . $this->buttonName(self::BTN_BOOK));
 
         $this->notifyCancelled($b);
     }
@@ -707,13 +761,15 @@ class BookingBot
         return $days;
     }
 
-    /** [[id, sana, vaqt, xizmat, daqiqa, necha marta o'zgartira oladi, bekor qilishga kechmi]] */
+    /** [[id, sana, vaqt, xizmat, daqiqa, necha marta o'zgartira oladi, bekor qilishga kechmi, kelishini tasdiqlash]] */
     private function ownBookings(int $userId): array
     {
         return array_map(fn($b) => [
             (int) $b['id'], $b['date'], $b['time'], $b['service'], (int) $b['minutes'],
             $this->moveProblem($b) === null ? $this->config['max_changes'] - (int) $b['changes'] : 0,
             (int) $this->isLate($b),
+            // kelishini tasdiqlash: 0 hali erta, 1 so'raladi, 2 tasdiqlagan
+            $b['coming'] ? 2 : (int) ($b['date'] <= $this->schedule->tomorrow()),
         ], $this->db->upcoming($userId, $this->nowString()));
     }
 
@@ -749,11 +805,9 @@ class BookingBot
     /** Tugma har safar yangidan yuboriladi, shunda ichidagi jadval yangi bo'ladi */
     private function sendWindowButton(int $chatId, int $userId, string $text): void
     {
-        if (!empty($this->config['publish_schedule'])) { // sahifa jadvalni o'zi oladi va kim ochganini biladi
-            $this->tg->sendMessage($chatId, $text, ['inline_keyboard' => [
-                [['text' => self::BTN_WINDOW, 'web_app' => ['url' => $this->config['webapp_url']]]],
-                [['text' => self::BTN_CLASSIC, 'callback_data' => 'classic']],
-            ]]);
+        if ($this->pageMode()) { // sahifa jadvalni o'zi oladi va kim ochganini biladi
+            $this->tg->sendMessage($chatId, $text, $this->openButton());
+
             return;
         }
         $this->tg->sendMessage($chatId, $text, [
@@ -892,7 +946,7 @@ class BookingBot
     {
         $bookings = $this->db->upcoming($userId, $this->nowString());
         if ($bookings === []) {
-            $this->tg->sendMessage($chatId, "Hozircha navbatingiz yo'q. Olish uchun: «" . self::BTN_BOOK . "»", $this->mainMenu($userId));
+            $this->tg->sendMessage($chatId, "Hozircha navbatingiz yo'q. Olish uchun: " . $this->buttonName(self::BTN_BOOK), $this->mainMenu($userId));
             return;
         }
         $this->tg->sendMessage($chatId, "📋 <b>Navbatlaringiz: " . count($bookings) . " ta</b>", $this->mainMenu($userId));
@@ -981,6 +1035,9 @@ class BookingBot
 
     private function mainMenu(int $userId): array
     {
+        if ($this->pageMode()) {
+            return $this->openButton();
+        }
         $rows = [
             [['text' => self::BTN_BOOK]],
             [['text' => self::BTN_MY], ['text' => self::BTN_INFO]],
@@ -1067,7 +1124,7 @@ class BookingBot
     private function notifyAdmins(string $text): void
     {
         foreach ($this->adminIds() as $id) {
-            $this->tg->sendMessage($id, $text);
+            $this->tg->sendMessage($id, $text, $this->openButton('mine'));
         }
     }
 

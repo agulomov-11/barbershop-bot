@@ -40,7 +40,7 @@ if (empty($config['admin_id'])) {
 
 // Telegram'dagi "Menyu" tugmasida chiqadigan buyruqlar
 $tg->request('setMyCommands', ['commands' => [
-    ['command' => 'start', 'description' => 'Botni boshlash / bosh menyu'],
+    ['command' => 'start', 'description' => 'Botni boshlash'],
 ]]);
 
 // Chatdagi «Ochish» tugmasi sahifani ochadi (faqat ochiq jadval yuklab turilsa ishlaydi)

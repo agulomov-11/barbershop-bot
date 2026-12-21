@@ -254,11 +254,8 @@ trait AdminPanel
     /** Kunni yopadi, mijozlarga yozadi, ustaga qo'ng'iroq ro'yxatini beradi */
     private function closeDayAndTell(int $chatId, string $date): array
     {
-        $this->db->setDay($date, false);
         $lines = [];
-        foreach ($this->futureBookings($date) as $b) {
-            $this->db->cancelBooking((int) $b['id'], 'admin');
-            $sent    = $this->tellClient($b, $this->cancelledByShop($b));
+        foreach ($this->cancelDay($date) as [$b, $sent]) {
             $lines[] = "\n<b>{$b['time']}</b> {$this->e($b['name'])}\n     📱 "
                 . ($b['phone'] !== '' ? $this->e($b['phone']) : "raqami yo'q") . "\n     {$sent}\n";
         }
@@ -268,10 +265,22 @@ trait AdminPanel
         return $this->adminDayView($date);
     }
 
+    /** Kunni yopib, kelgusi navbatlarni bekor qiladi. @return array [[navbat, xabar natijasi], ...] */
+    private function cancelDay(string $date): array
+    {
+        $this->db->setDay($date, false);
+        $result = [];
+        foreach ($this->futureBookings($date) as $b) {
+            $this->db->cancelBooking((int) $b['id'], 'admin');
+            $result[] = [$b, $this->tellClient($b, $this->cancelledByShop($b))];
+        }
+        return $result;
+    }
+
     private function cancelledByShop(array $b): string
     {
         return "😔 <b>Kechirasiz, navbatingiz bekor qilindi</b>\n\nUsta bu vaqtda ishlay olmaydi:\n🗓 {$this->when($b)}\n\n"
-            . "Boshqa vaqtga yozilish: «" . self::BTN_BOOK . "»\n📞 {$this->e($this->config['shop_phone'])}";
+            . "Boshqa vaqtga yozilish: " . $this->buttonName(self::BTN_BOOK) . "\n📞 {$this->e($this->config['shop_phone'])}";
     }
 
     /** Mijozga yozadi va ustaga natijasini aytadi */
@@ -280,7 +289,7 @@ trait AdminPanel
         if ((int) $b['user_id'] === 0) {
             return "📵 Botda yo'q, o'zingiz ayting";
         }
-        $result = $this->tg->sendMessage((int) $b['user_id'], $text);
+        $result = $this->tg->sendMessage((int) $b['user_id'], $text, $this->openButton('mine'));
         return !empty($result['ok']) ? "✅ Mijozga xabar bordi" : "⚠️ Xabar bormadi, qo'ng'iroq qiling";
     }
 
@@ -405,7 +414,7 @@ trait AdminPanel
             $id === null
                 ? "Bu vaqt band bo'lib qoldi. «" . self::BTN_ADD . "» orqali boshqa vaqt tanlang."
                 : "✅ <b>Mijoz qo'shildi</b>\n\n" . $this->summary($this->db->booking($id)),
-            $this->mainMenu($userId)
+            ['keyboard' => $this->adminMenuRows(), 'resize_keyboard' => true]
         );
     }
 }
