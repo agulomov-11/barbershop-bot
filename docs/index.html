@@ -258,17 +258,23 @@ const tick = () => { if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionCha
 // Vaqt doim Toshkent bo'yicha (UTC+5), telefon qaysi mamlakatda bo'lishidan qat'i nazar
 const [today, clock] = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 16).split('T');
 
-// «Ochish» tugmasi: ma'lumotsiz ochiladi, jadvalni GitHub'dan o'qiydi. Unda faqat bo'sh/band bor.
+// «Ochish» tugmasi: ma'lumotsiz ochiladi, ochiq jadvalni o'qiydi. Unda faqat bo'sh/band bor.
 async function loadPublic() {
+  // Serverda manzil doimiy: api.json da turadi. U bo'lmasa, jadval GitHub'dan olinadi.
+  let fixed = '';
+  try {
+    const res = await fetch('api.json', { cache: 'no-cache' });
+    if (res.ok) fixed = (await res.json()).a || '';
+  } catch (e) { /* api.json yo'q */ }
   const owner = location.hostname.split('.')[0], repo = location.pathname.split('/')[1];
-  const urls = [
+  const urls = fixed ? [`${fixed}/jadval`, `${fixed}/jadval`] : [
     `https://api.github.com/repos/${owner}/${repo}/contents/jadval.json?ref=jadval`, // yangiroq, lekin soatiga cheklangan
     `https://raw.githubusercontent.com/${owner}/${repo}/jadval/jadval.json`          // 5 daqiqagacha kechikadi
   ];
   for (const url of urls) {
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8000);
     try {
-      const res = await fetch(url, { headers: { Accept: 'application/vnd.github.raw+json' }, signal: stop.signal });
+      const res = await fetch(url, { headers: fixed ? {} : { Accept: 'application/vnd.github.raw+json' }, signal: stop.signal });
       if (!res.ok) continue;
       const got = await res.json(), days = {};
       for (const [iso, mask] of Object.entries(got.d)) {
@@ -769,7 +775,7 @@ async function start() {
   }
   if (!data) {
     $('title').textContent = 'Jadval ochilmadi';
-    $('sub').textContent = 'Botga qayting va «Navbatga yozilish» tugmasini bosing. Yangi jadval ochiladi.';
+    $('sub').textContent = "Internetni tekshiring va sahifani qaytadan oching.";
     $('back').hidden = !tg || !tg.platform || tg.platform === 'unknown';
     $('back').onclick = () => tg.close();
     return;

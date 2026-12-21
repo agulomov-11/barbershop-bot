@@ -1,0 +1,13 @@
+# Hamma so'rov faqat api.php ga boradi, papkadagi fayllar tashqariga berilmaydi. https sertifikatini Caddy o'zi oladi.
+__HOST__ {
+	request_body {
+		max_size 32KB
+	}
+	reverse_proxy unix//run/php/barbershop.sock {
+		transport fastcgi {
+			root /opt/barbershop-bot
+			env SCRIPT_FILENAME /opt/barbershop-bot/api.php
+			env SCRIPT_NAME /api.php
+		}
+	}
+}

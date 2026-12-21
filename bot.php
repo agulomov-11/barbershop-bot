@@ -44,8 +44,11 @@ $tg->request('setMyCommands', ['commands' => [
 ]]);
 
 // Chatdagi «Ochish» tugmasi sahifani ochadi (faqat ochiq jadval yuklab turilsa ishlaydi)
-$publisher = !empty($config['publish_schedule']) && !empty($config['webapp_url']) ? new Publisher(__DIR__) : null;
-if ($publisher !== null) {
+$pageOn = !empty($config['publish_schedule']) && !empty($config['webapp_url']);
+// Serverda (api_url) jadvalni api.php o'zi beradi, GitHub'ga yuklash kerak emas
+$publisher = $pageOn && empty($config['api_url']) ? new Publisher(__DIR__) : null;
+file_put_contents(__DIR__ . '/data/bot-name.txt', $me['result']['username']);
+if ($pageOn) {
     $tg->request('setChatMenuButton', ['menu_button' => [
         'type' => 'web_app', 'text' => 'Ochish', 'web_app' => ['url' => $config['webapp_url']],
     ]]);

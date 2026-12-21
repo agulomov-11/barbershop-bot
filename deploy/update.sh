@@ -5,8 +5,8 @@ set -euo pipefail
 
 APP_DIR=/opt/barbershop-bot
 
-git -C "$APP_DIR" pull --ff-only
-chown -R botuser:botuser "$APP_DIR"
+git -C "$APP_DIR" pull -q --ff-only
+bash "$APP_DIR/deploy/permissions.sh"
 cp "$APP_DIR/deploy/barbershop-bot.service" /etc/systemd/system/
 systemctl daemon-reload
 systemctl restart barbershop-bot

@@ -49,6 +49,9 @@ return [
     // Ism va telefon yuklanmaydi. Kompyuterda git sozlangan va repo ochiq (Public) bo'lishi kerak.
     'publish_schedule' => false,
 
+    // Faqat serverda: api.php ning doimiy manzili (https://...). U holda GitHub'ga yuklash kerak emas.
+    'api_url' => '',
+
     // Xaritadagi joylashuv, masalan: ['lat' => 40.6200, 'lng' => 72.5100]
     'location' => null,
 ];

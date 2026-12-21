@@ -30,6 +30,11 @@ header('Access-Control-Allow-Origin: ' . ($url['scheme'] ?? 'https') . '://' . (
 header('Vary: Origin');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    if (parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) === '/jadval' && !empty($config['api_url'])) {
+        // Ochiq jadval: faqat bo'sh/band, ism va telefonsiz
+        $bot = new BookingBot(new Telegram($config['token']), new Database(__DIR__ . '/data/bot.sqlite'), new Schedule($config), $config);
+        answer(200, json_decode($bot->publicSchedule(trim((string) @file_get_contents(__DIR__ . '/data/bot-name.txt')), $config['api_url']), true));
+    }
     answer(200, ['service' => 'navbat']); // ishlab turganini tekshirish uchun
 }
 $body = file_get_contents('php://input', false, null, 0, 16385);

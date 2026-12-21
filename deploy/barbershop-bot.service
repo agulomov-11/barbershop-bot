@@ -11,6 +11,12 @@ ExecStart=/usr/bin/php bot.php
 # Bot to'xtab qolsa (xato, internet uzilishi) 5 soniyadan keyin o'zi qayta ishga tushadi
 Restart=always
 RestartSec=5
+# Bot faqat o'zining data/ papkasiga yoza oladi, serverdagi boshqa loyihalarga tegmaydi
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/barbershop-bot/data
 
 [Install]
 WantedBy=multi-user.target

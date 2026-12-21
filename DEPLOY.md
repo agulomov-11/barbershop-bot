@@ -1,63 +1,50 @@
-# 🚀 Botni serverga joylash (24/7 ishlashi uchun)
+# 🚀 Botni serverga joylash (24/7)
 
-Natija: bot serverda kun-tun ishlaydi, kompyuteringiz o'chiq bo'lsa ham.
-Server qayta yoqilsa yoki bot xato bilan to'xtasa — o'zi qayta ishga tushadi.
+Bot serverda kun-tun ishlaydi, kompyuter o'chiq bo'lsa ham. Server qayta yoqilsa yoki bot to'xtab qolsa, o'zi ishga tushadi.
+Sahifa doimiy `https://` manzil oladi, tunnel va `jadval` tarmog'i kerak bo'lmaydi.
 
 ## 1. Server olish
-Har qanday **VPS**, operatsion tizim: **Ubuntu 22.04 yoki 24.04**.
-Eng kichik tarif yetarli (1 CPU, 1 GB RAM).
+VPS, **Ubuntu 24.04**, doimiy **IPv4** bilan. Eng kichik tarif yetadi (1 CPU, 1 GB RAM).
+Server yaratayotganda SSH kalitning ochiq qismini (`.pub`) qo'ying.
 
-| Provayder | Taxminiy narx |
-|---|---|
-| Hetzner (CX22) | ~4 € / oy |
-| DigitalOcean, Vultr | ~4–6 $ / oy |
-| O'zbek hostinglari (VPS) | ~30–60 ming so'm / oy |
-
-Server yaratilgach sizga **IP manzil** (masalan `65.21.10.20`) va **root parol** beriladi.
-
-## 2. Serverga ulanish
-Kompyuterda PowerShell (yoki telefonda Termius ilovasi):
+## 2. O'rnatish
 ```
 ssh root@SERVER_IP
-```
-
-## 3. Botni o'rnatish (bitta buyruq)
-Serverda:
-```
 curl -fsSL https://raw.githubusercontent.com/agulomov-11/barbershop-bot/main/deploy/install.sh | bash
 ```
-Skript PHP'ni o'rnatadi, kodni GitHub'dan oladi va avtomatik ishga tushishni sozlaydi.
+Oxirgi qatorda `api_url: https://...` chiqadi, keyingi qadamda kerak.
 
-## 4. config.php ni yuklash
-> ⚠️ Avval kompyuteringizdagi botni to'xtating (Ctrl + C). Bitta token bilan ikki joyda ishlab bo'lmaydi.
+## 3. Ma'lumotlarni ko'chirish
+> ⚠️ Avval kompyuterdagi botni to'xtating va avtomatik yoqilishini o'chiring. Bitta token bilan ikki joyda ishlab bo'lmaydi.
 
-Kompyuterda, `barbershop-bot` papkasida PowerShell:
+1. `config.php` ga qo'shing: `'api_url' => 'https://...',`
+2. Kompyuterda:
 ```
 scp config.php root@SERVER_IP:/opt/barbershop-bot/
-```
-Eski navbatlar ham kerak bo'lsa:
-```
 scp data/bot.sqlite root@SERVER_IP:/opt/barbershop-bot/data/
 ```
-So'ng serverda:
+3. Serverda:
 ```
-chown -R botuser:botuser /opt/barbershop-bot && systemctl start barbershop-bot
+bash /opt/barbershop-bot/deploy/permissions.sh && systemctl restart barbershop-bot
 ```
+4. `docs/api.json` faylini yaratib, GitHub'ga yuklang: `{"a":"https://..."}`. Sahifa shu manzilga ulanadi.
 
-## 5. Tekshirish
+## 4. Tekshirish
 ```
 systemctl status barbershop-bot      # "active (running)" bo'lishi kerak
 journalctl -u barbershop-bot -f      # jonli log (chiqish: Ctrl + C)
+curl https://.../                    # {"service":"navbat"}
 ```
 
 ## Kundalik ishlar
 | Vazifa | Serverdagi buyruq |
 |---|---|
-| Yangi kodni GitHub'dan olish | `bash /opt/barbershop-bot/deploy/update.sh` |
-| Sozlamalarni o'zgartirish | `nano /opt/barbershop-bot/config.php`, so'ng `systemctl restart barbershop-bot` |
-| Botni to'xtatish / yoqish | `systemctl stop barbershop-bot` / `systemctl start barbershop-bot` |
-| Bazani zaxiralash (kompyuterga) | `scp root@SERVER_IP:/opt/barbershop-bot/data/bot.sqlite .` |
+| Yangi kodni olish | `bash /opt/barbershop-bot/deploy/update.sh` |
+| Sozlamani o'zgartirish | `nano /opt/barbershop-bot/config.php`, so'ng `systemctl restart barbershop-bot` |
+| To'xtatish / yoqish | `systemctl stop barbershop-bot` / `systemctl start barbershop-bot` |
 
-## Telefondan ishlash tartibi
-1. claude.ai/code (yoki Claude ilovasi) → `barbershop-bot` reposida sessiya → kodni o'zgartirish → GitHub'ga push
-2. Termius ilovasi orqali serverga ulanib: `bash /opt/barbershop-bot/deploy/update.sh`
+Baza har kuni `data/backup/` ga nusxalanadi. Vaqti-vaqti bilan nusxani kompyuterga ham oling.
+
+## Shu serverga boshqa loyiha qo'shish
+Har bir loyiha alohida turadi: o'z papkasi (`/opt/nomi`), o'z foydalanuvchisi, o'z systemd xizmati.
+Sayt bo'lsa, `/etc/caddy/sites/nomi.caddy` faylini qo'shing va `systemctl reload caddy` qiling.
