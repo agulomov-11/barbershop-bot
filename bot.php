@@ -61,6 +61,7 @@ while (true) {
 
         $from = $update['message']['from'] ?? $update['callback_query']['from'] ?? [];
         $what = $update['message']['text'] ?? (isset($update['message']['contact']) ? '[kontakt]' : null)
+            ?? (isset($update['message']['web_app_data']) ? '[oyna]' : null)
             ?? (isset($update['callback_query']) ? '[tugma] ' . $update['callback_query']['data'] : '[boshqa]');
         echo '[' . date('H:i:s') . '] ' . ($from['first_name'] ?? '?') . ": {$what}\n";
 

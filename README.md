@@ -36,3 +36,12 @@ izoh qoldirish, o'z navbatlarini ko'rish va bekor qilish, 1 soat oldin eslatma.
 
 ## Serverga joylash
 24/7 ishlashi uchun: [DEPLOY.md](DEPLOY.md)
+
+## Bron oynasi (Mini App)
+`docs/index.html` GitHub Pages orqali ochiladi, manzili `config.php` dagi `webapp_url` da.
+Bot jadvalni manzil ichida beradi (faqat bo'sh/band, mijoz ma'lumotisiz), tanlovni esa qayta tekshiradi.
+`webapp_url` bo'sh bo'lsa, faqat tugmali usul ishlaydi.
+
+## Windows'da doimiy ishlatish
+- `start-bot.bat` botni yoqadi, to'xtab qolsa qayta yoqadi va kompyuterni uxlatmaydi
+- `deploy/windows/enable-autostart.ps1` Windows'ga kirganda avtomatik yoqiladigan qiladi

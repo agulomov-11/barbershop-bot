@@ -23,6 +23,8 @@ class BookingBot
     private const BTN_INFO   = 'ℹ️ Ma\'lumot';
     private const BTN_CANCEL = '❌ Bekor qilish';
     private const BTN_SKIP   = '➡️ Izohsiz davom etish';
+    private const BTN_WINDOW  = '📅 Jadvalni ochish';
+    private const BTN_CLASSIC = '📝 Oynasiz yozilish';
 
     // Admin menyusi
     private const BTN_ADM_TODAY    = '📒 Bugungi navbatlar';
@@ -138,6 +140,12 @@ class BookingBot
             }
         }
 
+        // --- Bron oynasidan (Mini App) kelgan tanlov ---
+        if (isset($message['web_app_data'])) {
+            $this->receiveWindowChoice($chatId, $userId, (string) ($message['web_app_data']['data'] ?? ''));
+            return;
+        }
+
         // --- Foydalanuvchi biror bosqichda turgan bo'lsa ---
         if ($state['step'] === 'phone') {
             $this->receivePhone($message, $state['data']);
@@ -151,6 +159,16 @@ class BookingBot
         // --- Asosiy menyu ---
         switch ($text) {
             case self::BTN_BOOK:
+                $this->db->clearState($userId);
+                if ($this->windowUrl() !== null) {
+                    $this->sendWindowButton($chatId, "Pastdagi «" . self::BTN_WINDOW . "» tugmasini bosing va qulay vaqtni tanlang 👇");
+                    break;
+                }
+                [$msg, $kb] = $this->daysView();
+                $this->tg->sendMessage($chatId, $msg, $kb);
+                break;
+
+            case self::BTN_CLASSIC:
                 $this->db->clearState($userId);
                 [$msg, $kb] = $this->daysView();
                 $this->tg->sendMessage($chatId, $msg, $kb);
@@ -172,6 +190,104 @@ class BookingBot
             default:
                 $this->tg->sendMessage($chatId, "Iltimos, menyudan tanlang 👇", $this->mainMenu($userId));
         }
+    }
+
+    // =====================================================================
+    //  Bron oynasi (Telegram Mini App, docs/index.html)
+    // =====================================================================
+
+    /**
+     * Oyna manzili. Jadval "d" parametrida beriladi: faqat bo'sh/band belgisi,
+     * mijozlarning ismi yoki telefoni hech qachon qo'shilmaydi.
+     */
+    private function windowUrl(): ?string
+    {
+        $base = $this->config['webapp_url'] ?? '';
+        if ($base === '') {
+            return null; // oyna yoqilmagan, eski tugmali usul ishlaydi
+        }
+
+        $slots = $this->schedule->slots();
+        $days  = [];
+        foreach (array_keys($this->schedule->availableDays()) as $date) {
+            $booked = $this->db->bookedTimes($date);
+            $mask   = '';
+            foreach ($slots as $time) {
+                $mask .= $this->schedule->isPast($date, $time) ? '-' : (in_array($time, $booked, true) ? '0' : '1');
+            }
+            $days[$date] = $mask;
+        }
+
+        $json = json_encode([
+            'n' => $this->config['shop_name'],
+            'h' => "{$this->config['work_start']}–{$this->config['work_end']}",
+            'm' => $this->config['slot_minutes'],
+            's' => array_map(fn($s) => [$s['name'], $s['price']], $this->services()),
+            't' => $slots,
+            'd' => (object) $days,
+        ], JSON_UNESCAPED_UNICODE);
+
+        return $base . '?d=' . rtrim(strtr(base64_encode($json), '+/', '-_'), '=');
+    }
+
+    /** Tugma har safar yangidan yuboriladi, shunda ichidagi jadval yangi bo'ladi */
+    private function sendWindowButton(int $chatId, string $text): void
+    {
+        $this->tg->sendMessage($chatId, $text, [
+            'keyboard' => [
+                [['text' => self::BTN_WINDOW, 'web_app' => ['url' => $this->windowUrl()]]],
+                [['text' => self::BTN_CLASSIC], ['text' => self::BTN_CANCEL]],
+            ],
+            'resize_keyboard' => true,
+        ]);
+    }
+
+    /** Oynadan kelgan ma'lumotga ishonmaymiz: hammasini qayta tekshiramiz */
+    private function receiveWindowChoice(int $chatId, int $userId, string $json): void
+    {
+        $choice = json_decode($json, true);
+        $date   = is_string($choice['date'] ?? null) ? $choice['date'] : '';
+        $time   = is_string($choice['time'] ?? null) ? $choice['time'] : '';
+        $this->db->clearState($userId);
+
+        $problem = null;
+        if (!$this->schedule->isBookable($date, $time)) {
+            $problem = "Bu vaqt o'tib ketgan yoki mavjud emas.";
+        } elseif (in_array($time, $this->db->bookedTimes($date), true)) {
+            $problem = "Afsus, bu vaqt hozirgina band bo'ldi.";
+        }
+
+        $data     = ['date' => $date, 'time' => $time];
+        $services = $this->services();
+        if ($problem === null && $services !== []) {
+            $index   = is_int($choice['svc'] ?? null) ? $choice['svc'] : -1;
+            $service = $services[$index] ?? null;
+            if ($service === null) {
+                $problem = "Xizmat topilmadi.";
+            } else {
+                $data['service'] = "{$service['name']} — " . $this->price($service['price']);
+            }
+        }
+
+        if ($problem !== null) {
+            if ($this->windowUrl() !== null) {
+                $this->sendWindowButton($chatId, "{$problem} Jadval yangilandi, qaytadan tanlang 👇");
+            } else {
+                $this->tg->sendMessage($chatId, $problem, $this->mainMenu($userId));
+            }
+            return;
+        }
+
+        if (count($this->db->upcomingBookings($userId, $this->nowString())) >= $this->config['max_active_bookings']) {
+            $this->tg->sendMessage(
+                $chatId,
+                "Sizda allaqachon {$this->config['max_active_bookings']} ta faol navbat bor. Avval birini bekor qiling: «" . self::BTN_MY . "»",
+                $this->mainMenu($userId)
+            );
+            return;
+        }
+
+        $this->askPhone($chatId, null, $userId, $data);
     }
 
     /** Telefon raqamni qabul qilish */
@@ -380,7 +496,7 @@ class BookingBot
         $this->askPhone($chatId, $messageId, $userId, $data);
     }
 
-    private function askPhone(int $chatId, int $messageId, int $userId, array $data): void
+    private function askPhone(int $chatId, ?int $messageId, int $userId, array $data): void
     {
         $this->db->setState($userId, 'phone', $data);
 
@@ -388,7 +504,11 @@ class BookingBot
         if (!empty($data['service'])) {
             $chosen .= "\n✂️ {$this->e($data['service'])}";
         }
-        $this->tg->editMessage($chatId, $messageId, $chosen);
+        if ($messageId === null) {
+            $this->tg->sendMessage($chatId, $chosen); // oynadan kelgan: o'zgartiradigan xabar yo'q
+        } else {
+            $this->tg->editMessage($chatId, $messageId, $chosen);
+        }
 
         $text = "📱 Telefon raqamingizni yuboring — sartarosh kerak bo'lsa siz bilan bog'lanadi.\n\n"
             . "Pastdagi tugmani bosing yoki qo'lda yozing: <code>+998901234567</code>";

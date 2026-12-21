@@ -1,3 +1,4 @@
 # Linux serverda ishlashi uchun skriptlar doim LF bilan saqlansin
 *.sh      text eol=lf
 *.service text eol=lf
+*.bat      text eol=crlf

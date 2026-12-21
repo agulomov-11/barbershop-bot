@@ -35,6 +35,9 @@ return [
     // Navbatdan necha daqiqa oldin mijozga eslatma yuborilsin (0 — yuborilmaydi)
     'reminder_minutes' => 60,
 
+    // Bron oynasi (Mini App) manzili, https bilan. Bo'sh qolsa, tugmali usul ishlaydi.
+    'webapp_url' => '',
+
     // Xaritadagi joylashuv ("Ma'lumot" bosilganda yuboriladi). Bilmasangiz null qoldiring.
     // Google Maps'da joyni bosib turing — chiqqan ikki raqam: lat, lng
     'location' => null, // masalan: ['lat' => 40.6200, 'lng' => 72.5100],
