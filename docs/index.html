@@ -87,6 +87,28 @@ h3 { margin: 12px 0 6px; font-size: 14px; font-weight: 500; color: var(--muted);
 .actions .move { background: var(--navy); border-color: var(--navy); color: var(--on-navy); }
 .actions .cancel { color: var(--red); }
 .moving { background: var(--tint); }
+.notice { margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; background: var(--tint); font-weight: 600; }
+.notice.bad { background: none; border: 1px solid var(--red); color: var(--red); }
+form { margin-top: 14px; }
+label { display: block; margin-bottom: 14px; font-size: 14px; color: var(--muted); }
+input, textarea {
+  display: block; width: 100%; margin-top: 4px; padding: 11px 12px; font: inherit; font-size: 16px; color: var(--ink);
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px; resize: vertical;
+}
+input:focus, textarea:focus { outline: 2px solid var(--navy); outline-offset: 0; }
+::placeholder { color: var(--muted); opacity: .75; }
+.list { padding: 0; margin-top: 0; }
+.row { display: flex; gap: 12px; padding: 11px 14px; }
+.row + .row { border-top: 1px solid var(--line); }
+.row time { flex: none; width: 46px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.row div { min-width: 0; overflow-wrap: anywhere; }
+.row p { margin: 0; }
+.row small { display: block; font-size: 14px; color: var(--muted); }
+.row a { display: inline-block; padding: 6px 0; color: var(--navy); font-weight: 600; font-variant-numeric: tabular-nums; }
+.row.past { opacity: .55; }
+.card .ask { margin-top: 12px; }
+.phone { display: inline-block; padding: 8px 0; color: var(--navy); font-size: 18px; font-weight: 600; }
+.empty { margin: 32px 0; text-align: center; color: var(--muted); }
 .link { min-height: 44px; padding: 0; border: 0; background: none; color: var(--navy); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
 .bar {
@@ -116,6 +138,21 @@ h3 { margin: 12px 0 6px; font-size: 14px; font-weight: 500; color: var(--muted);
     <button class="tab" id="tabNew" role="tab" type="button">Yozilish</button>
     <button class="tab" id="tabMine" role="tab" type="button"></button>
   </div>
+
+  <p class="notice" id="notice" role="status" hidden></p>
+
+  <form id="form" hidden>
+    <label>Ism
+      <input id="fName" autocomplete="name" maxlength="40" enterkeyhint="next">
+    </label>
+    <label><span id="fPhoneLabel">Telefon</span>
+      <input id="fPhone" type="tel" autocomplete="tel" maxlength="20" placeholder="90 123 45 67" enterkeyhint="next">
+    </label>
+    <label>Izoh, ixtiyoriy
+      <textarea id="fNote" rows="2" maxlength="300" placeholder="Masalan: yonlarini kaltaroq qiling"></textarea>
+    </label>
+    <button class="link" id="formBack" type="button">Vaqtni qayta tanlash</button>
+  </form>
 
   <div id="booking" hidden>
     <div class="card moving" id="movingBox" hidden>
@@ -209,14 +246,33 @@ async function loadPublic() {
         if (iso > today) days[iso] = mask;
         if (iso === today) days[iso] = [...mask].map((c, i) => got.t[i] <= clock ? '-' : c).join('');
       }
-      if (Object.keys(days).length) return { ...got, d: days, b: [] };
+      if (Object.keys(days).length || got.a) return { ...got, d: days, b: [] };
     } catch (e) { /* keyingi manzilni sinaymiz */ }
     finally { clearTimeout(timer); }
   }
   return null;
 }
 
+// Botning o'zidan (api.php): Telegram imzosi bilan. Mijozga faqat o'z navbatlari, ustaga hammasi qaytadi.
+async function callBot(url, payload) {
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 12000);
+  try {
+    // Oddiy matn turi: brauzer qo'shimcha so'rov yubormaydi, tezroq
+    const res = await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'text/plain' }, signal: stop.signal,
+      body: JSON.stringify({ ...payload, initData: tg.initData })
+    });
+    const got = await res.json();
+    return got.d ? got : null;
+  } catch (e) { return null; }
+  finally { clearTimeout(timer); }
+}
+
 let data = readData();
+let live = '';      // bot manzili: sahifa hammasini o'zi bajaradi
+let filling = false; // ism va telefon formasi ochiq
+let asking = 0;     // bekor qilish tasdig'i so'ralayotgan navbat
+let busy = false;
 let shared = false; // jadval ochiq fayldan olindi, tanlov botga havola orqali qaytadi
 const pick = { svc: 0, date: null, time: null };
 let tab = 'new';
@@ -258,7 +314,7 @@ function renderServices() {
     const b = el('button', 'service', name);
     b.append(el('small', '', price(cost) + ', ' + duration(min)));
     b.setAttribute('aria-pressed', pick.svc === i);
-    b.onclick = () => { pick.svc = i; tick(); render(); };
+    b.onclick = () => { pick.svc = i; notice(); tick(); render(); };
     return b;
   }));
 }
@@ -271,7 +327,7 @@ function renderDays() {
     b.disabled = full;
     b.setAttribute('aria-label', longDay(iso) + (full ? ", to'la" : ''));
     b.setAttribute('aria-pressed', pick.date === iso);
-    b.onclick = () => { pick.date = iso; pick.time = null; tick(); render(); };
+    b.onclick = () => { pick.date = iso; pick.time = null; notice(); tick(); render(); };
     return b;
   }));
   $('days').scrollLeft = scroll;
@@ -306,8 +362,42 @@ function renderTimes() {
   $('times').replaceChildren(...nodes);
 }
 
+function notice(text, bad) {
+  $('notice').hidden = !text;
+  $('notice').textContent = text || '';
+  $('notice').classList.toggle('bad', !!bad);
+}
+
+// Usta uchun: hamma navbat, kun va vaqt tartibida
+function renderAll() {
+  if (!data.all.length) { $('mine').replaceChildren(el('p', 'empty', "Hozircha navbat yo'q")); return; }
+  const nodes = [], days = [...new Set(data.all.map(b => b.date))];
+  days.forEach(iso => {
+    const rows = data.all.filter(b => b.date === iso), card = el('div', 'card list');
+    const day = iso === data.today ? 'Bugun' : WEEK_FULL[parseDay(iso).getDay()];
+    nodes.push(el('h2', '', `${day}, ${longDay(iso)}: ${rows.length} ta`));
+    rows.forEach(b => {
+      const row = el('div', b.past ? 'row past' : 'row'), info = el('div');
+      info.append(el('p', '', b.name + (b.coming ? ' 👍' : '')), el('small', '', b.service + ', ' + duration(b.minutes)));
+      if (b.note) info.append(el('small', '', '«' + b.note + '»'));
+      if (b.phone) {
+        const a = el('a', '', b.phone);
+        a.href = 'tel:' + b.phone.replace(/[^\d+]/g, '');
+        info.append(a);
+      }
+      row.append(el('time', '', b.time), info);
+      card.append(row);
+    });
+    nodes.push(card);
+  });
+  nodes.push(el('p', 'empty', "Vaqtni o'zgartirish va bekor qilish: botda «🛠 Ish jadvali»"));
+  $('mine').replaceChildren(...nodes);
+}
+
 function renderMine() {
-  $('mine').replaceChildren(...data.b.map(([id, date, time, service, min, left]) => {
+  if (data.admin) { renderAll(); return; }
+  if (!data.b.length) { $('mine').replaceChildren(el('p', 'empty', "Hozircha navbatingiz yo'q")); return; }
+  $('mine').replaceChildren(...data.b.map(([id, date, time, service, min, left, late]) => {
     const card = el('div', 'card'), actions = el('div', 'actions');
     card.append(
       el('b', '', longDay(date) + ', ' + range(time, min)),
@@ -316,18 +406,34 @@ function renderMine() {
         ? `Vaqtini yana ${left} marta o'zgartira olasiz, faqat navbat kunidan oldin.`
         : "Vaqtini o'zgartirib bo'lmaydi, faqat bekor qilish mumkin.")
     );
+    if (live && asking === id) {
+      card.append(el('p', 'ask', late
+        ? "Navbatga oz vaqt qoldi. Avval ustaga qo'ng'iroq qilib aytib qo'ying:"
+        : 'Navbat bekor qilinsinmi?'));
+      if (late) {
+        const call = el('a', 'phone', data.phone);
+        call.href = 'tel:' + data.phone.replace(/[^\d+]/g, '');
+        card.append(call);
+      }
+      const keep = el('button', 'move', 'Navbat qolsin'), yes = el('button', 'cancel', 'Ha, bekor qilinsin');
+      keep.onclick = () => { asking = 0; render(); };
+      yes.onclick = () => act({ action: 'cancel', id }, 'Navbat bekor qilindi');
+      actions.append(keep, yes);
+      card.append(actions);
+      return card;
+    }
     if (left > 0) {
       const move = el('button', 'move', "Vaqtini o'zgartirish");
       move.onclick = () => {
         moving = { id, date, time, min, service };
         pick.date = hasFree(date) ? date : null;
         pick.time = null;
-        tick(); render(); window.scrollTo(0, 0);
+        notice(); tick(); render(); window.scrollTo(0, 0);
       };
       actions.append(move);
     }
     const cancel = el('button', 'cancel', 'Bekor qilish');
-    cancel.onclick = () => send({ cancel: id }); // bot tasdiqlashni so'raydi
+    cancel.onclick = () => { if (live) { asking = id; notice(); render(); } else send({ cancel: id }); };
     actions.append(cancel);
     card.append(actions);
     return card;
@@ -335,14 +441,17 @@ function renderMine() {
 }
 
 function render() {
-  const booking = tab === 'new' || moving !== null;
-  $('title').textContent = moving ? "Vaqtni o'zgartirish" : data.n;
-  $('sub').textContent = moving ? 'Yangi kun va vaqtni tanlang' : data.h;
-  $('tabs').hidden = moving !== null || !(data.b.length || shared);
+  const booking = tab === 'new' || moving !== null, count = data.admin ? data.all.filter(b => !b.past).length : data.b.length;
+  $('title').textContent = moving ? "Vaqtni o'zgartirish" : filling ? (data.admin ? "Mijoz qo'shish" : "Ma'lumotingiz") : data.n;
+  $('sub').textContent = moving ? 'Yangi kun va vaqtni tanlang' : filling ? '' : data.h;
+  $('tabs').hidden = moving !== null || filling || !(data.b.length || shared || live);
   $('tabNew').setAttribute('aria-selected', tab === 'new');
   $('tabMine').setAttribute('aria-selected', tab === 'mine');
-  $('tabMine').textContent = shared ? 'Navbatlarim' : `Navbatlarim (${data.b.length})`;
-  $('booking').hidden = $('bar').hidden = !booking;
+  $('tabNew').textContent = data.admin ? "Mijoz qo'shish" : 'Yozilish';
+  $('tabMine').textContent = shared ? 'Navbatlarim' : `${data.admin ? 'Navbatlar' : 'Navbatlarim'} (${count})`;
+  $('booking').hidden = !booking || filling;
+  $('form').hidden = !filling;
+  $('bar').hidden = !booking;
   $('mine').hidden = booking;
   document.body.classList.toggle('with-bar', booking);
   if (!booking) { renderMine(); return; }
@@ -361,7 +470,8 @@ function render() {
   $('whenBox').hidden = min === null;
   if (min !== null) { fixPick(); renderDays(); renderTimes(); }
 
-  $('go').disabled = min === null || !pick.time;
+  $('go').disabled = busy || min === null || !pick.time;
+  $('go').textContent = busy ? 'Kuting…' : filling ? 'Navbatni band qilish' : moving && live ? "Vaqtni o'zgartirish" : 'Davom etish';
   $('hint').hidden = !shared || !pick.time;
   $('summary').textContent = min === null ? 'Xizmatni tanlang'
     : !pick.time ? 'Vaqtni tanlang'
@@ -378,7 +488,54 @@ function toBot(start) {
   }
 }
 
+// Botga so'rov. Javobda doim yangi jadval keladi, xato bo'lsa ham.
+async function act(payload, done) {
+  if (busy) return;
+  busy = true; notice(); render();
+  const got = await callBot(live, payload);
+  busy = false;
+  if (!got) {
+    notice("Bot javob bermadi. Internetni tekshiring va qayta urinib ko'ring.", true);
+    render(); window.scrollTo(0, 0);
+    return;
+  }
+  data = got; data.today = today;
+  if (got.ok) {
+    filling = false; moving = null; asking = 0; tab = 'mine'; pick.time = null;
+    notice(done);
+    if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+  } else {
+    notice(got.error, true);
+    fixPick();
+    if (filling && !pick.time) filling = false; // vaqt band bo'lib qoldi: qayta tanlash kerak
+  }
+  render(); window.scrollTo(0, 0);
+}
+
+function sendLive() {
+  if (moving) {
+    act({ action: 'move', id: moving.id, date: pick.date, time: pick.time }, "Navbat vaqti o'zgardi");
+  } else if (!filling) {
+    if (!data.admin && data.b.length >= data.x) {
+      notice(`Sizda ${data.x} ta navbat bor, bundan ko'p olib bo'lmaydi.`, true);
+      window.scrollTo(0, 0);
+      return;
+    }
+    if (data.me && !$('fName').value) { $('fName').value = data.me.name; $('fPhone').value = data.me.phone; }
+    $('fPhoneLabel').textContent = data.admin ? 'Telefon, ixtiyoriy' : 'Telefon';
+    filling = true; notice(); render(); window.scrollTo(0, 0);
+  } else {
+    act({
+      action: 'book', svc: pick.svc, date: pick.date, time: pick.time,
+      name: $('fName').value, phone: $('fPhone').value, note: $('fNote').value
+    }, data.admin ? "Mijoz qo'shildi" : 'Navbatingiz band qilindi').then(() => {
+      if (!filling && tab === 'mine') $('form').reset();
+    });
+  }
+}
+
 function send(payload) {
+  if (live) { sendLive(); return; }
   if (shared) {
     toBot(`n-${payload.svc}-${payload.date.replace(/-/g, '')}-${payload.time.replace(':', '')}`);
     return;
@@ -397,7 +554,13 @@ async function start() {
     $('title').textContent = document.title;
     $('sub').textContent = 'Jadval yuklanmoqda…';
     data = await loadPublic();
-    shared = data !== null;
+    if (data && data.a && tg && tg.initData) {
+      const got = await callBot(data.a, { action: 'load' });
+      if (got) { live = data.a; data = got; data.today = today; }
+    }
+    if (data && !Object.keys(data.d).length && !live) data = null;
+    shared = data !== null && !live;
+    if (data && data.admin) tab = 'mine'; // ustaga avval ro'yxat kerak
   }
   if (!data) {
     $('title').textContent = 'Jadval ochilmadi';
@@ -408,9 +571,17 @@ async function start() {
   }
 
   document.title = data.n;
-  $('tabNew').onclick = () => { tab = 'new'; tick(); render(); };
-  $('tabMine').onclick = () => { if (shared) { toBot('my'); return; } tab = 'mine'; tick(); render(); };
-  $('stopMove').onclick = () => { moving = null; pick.date = pick.time = null; tab = 'mine'; tick(); render(); };
+  $('formBack').onclick = () => { filling = false; notice(); render(); };
+  $('form').onsubmit = e => { e.preventDefault(); if (!$('go').disabled) sendLive(); };
+  // Oynaga qaytilganda ro'yxat yangilanadi
+  document.addEventListener('visibilitychange', async () => {
+    if (!live || document.hidden || busy || filling || moving) return;
+    const got = await callBot(live, { action: 'load' });
+    if (got && !busy && !filling && !moving) { data = got; data.today = today; render(); }
+  });
+  $('tabNew').onclick = () => { tab = 'new'; notice(); tick(); render(); };
+  $('tabMine').onclick = () => { if (shared) { toBot('my'); return; } tab = 'mine'; asking = 0; notice(); tick(); render(); };
+  $('stopMove').onclick = () => { moving = null; pick.date = pick.time = null; tab = 'mine'; notice(); tick(); render(); };
   $('go').onclick = () => send(moving
     ? { move: moving.id, date: pick.date, time: pick.time }
     : { svc: pick.svc, date: pick.date, time: pick.time });

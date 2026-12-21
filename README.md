@@ -40,13 +40,17 @@ va ish jadvalini shu botning o'zidan boshqaradi.
 | `src/Database.php` | SQLite (`data/bot.sqlite`) |
 | `src/Telegram.php` | Telegram Bot API bilan aloqa (curl) |
 | `publish.php`, `src/Publisher.php` | Bo'sh/band jadvalini GitHub'dagi `jadval` tarmog'iga yuklaydi |
+| `api.php`, `src/PageApi.php`, `src/InitData.php` | Sahifa so'rovlari va Telegram imzosini tekshirish |
 | `docs/index.html` | Navbat oynasi (Telegram Mini App) |
 
-## Navbat oynasi
+## Navbat sahifasi
 `docs/index.html` GitHub Pages orqali ochiladi, manzili `config.php` dagi `webapp_url` da.
-Bot jadvalni manzil ichida beradi: boshqa mijozlardan faqat bo'sh yoki band vaqt ko'rinadi, ism va telefon yo'q.
-Botdagi «Ochish» tugmasi uchun `publish_schedule` yoqiladi: sahifa jadvalni `jadval` tarmog'idan o'qiydi, unda ham ism va telefon yo'q.
-Tanlangan vaqtni bot qayta tekshiradi. `webapp_url` bo'sh bo'lsa, faqat tugmali usul ishlaydi.
+- **Ochiq jadval:** bot faqat bo'sh/band vaqtlarni GitHub'dagi `jadval` tarmog'iga yuklaydi, ism va telefonsiz (`publish_schedule`).
+- **Shaxsiy ma'lumot:** sahifa navbatlarni to'g'ridan-to'g'ri botdan, `api.php` orqali oladi. Har bir so'rovda Telegram imzosi
+  tekshiriladi: mijozga faqat o'z navbatlari, `admin_id` dagi ustaga hammasi qaytadi.
+- `api.php` internetga Cloudflare tunneli orqali chiqadi (`deploy/windows/run-tunnel.ps1`).
+  Buning uchun [cloudflared](https://github.com/cloudflare/cloudflared/releases) ni `data/bin/cloudflared.exe` ga qo'ying.
+- Tunnel yoki bot ishlamasa, sahifa faqat ochiq jadvalni ko'rsatadi va tanlangan vaqtni botga havola bilan yuboradi.
 
 ## Doimiy ishlatish
 **Server (24/7):** [DEPLOY.md](DEPLOY.md)

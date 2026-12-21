@@ -28,6 +28,9 @@ public static extern uint SetThreadExecutionState(uint flags);
 # ES_CONTINUOUS + ES_SYSTEM_REQUIRED: ekran o'chadi, lekin kompyuter uxlamaydi
 [void]$power::SetThreadExecutionState([uint32]2147483649)
 
+# Sahifa uchun tunnel (data\bin\cloudflared.exe bo'lsa ishlaydi), shu oyna yopilsa u ham to'xtaydi
+Start-Process powershell -NoNewWindow -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\run-tunnel.ps1`""
+
 try {
     while ($true) {
         & $php bot.php

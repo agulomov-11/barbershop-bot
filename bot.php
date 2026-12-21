@@ -10,6 +10,7 @@ require __DIR__ . '/src/Database.php';
 require __DIR__ . '/src/Schedule.php';
 require __DIR__ . '/src/AdminPanel.php';
 require __DIR__ . '/src/Reminders.php';
+require __DIR__ . '/src/PageApi.php';
 require __DIR__ . '/src/BookingBot.php';
 require __DIR__ . '/src/Publisher.php';
 
@@ -54,7 +55,10 @@ $offset = 0;
 while (true) {
     // Eslatmalar, ertalabki ro'yxat va bazaning kunlik nusxasi
     $bot->tick(__DIR__ . '/data/backup');
-    $publisher?->update($bot->publicSchedule($me['result']['username']));
+    $publisher?->update($bot->publicSchedule(
+        $me['result']['username'],
+        trim((string) @file_get_contents(__DIR__ . '/data/api-url.txt')) // tunnel manzili, run-tunnel.ps1 yozadi
+    ));
 
     // Yangi xabarlarni so'raymiz (20 soniyagacha kutadi)
     $updates = $tg->request('getUpdates', ['offset' => $offset, 'timeout' => 20]);
