@@ -4,41 +4,47 @@ return [
     // @BotFather dan olingan token (/newbot buyrug'i)
     'token' => 'BU_YERGA_TOKENNI_YOZING',
 
-    // Sartaroshning Telegram ID raqami — yangi navbatlar haqida xabar shunga boradi.
-    // Bilish uchun: botni ishga tushirib, unga /myid deb yozing. Bo'sh qolsa — xabar yuborilmaydi.
+    // Ustaning Telegram ID raqami. Bilish uchun botga /myid deb yozadi.
+    // Bir nechta odam bo'lsa, vergul bilan: '111111111, 222222222'
     'admin_id' => '',
 
     // Sartaroshxona haqida
-    'shop_name'  => 'Barber Shop',
-    'address'    => 'Toshkent sh., Chilonzor tumani, 1-mavze',
+    'shop_name'  => 'Arslonbek Barbershop',
+    'address'    => 'Sartaroshxona manzili',
     'shop_phone' => '+998 90 123 45 67',
 
     // Ish jadvali
     'timezone'     => 'Asia/Tashkent',
-    'work_start'   => '09:00',
-    'work_end'     => '20:00',
-    'slot_minutes' => 60,   // bitta mijozga ajratiladigan vaqt (daqiqa)
-    'days_ahead'   => 7,    // necha kun oldinga yozilish mumkin
-    'days_off'     => [7],  // dam olish kunlari: 1 = Dushanba ... 7 = Yakshanba
+    'work_start'   => '10:00',
+    'work_end'     => '22:00',
+    'break_start'  => '12:30', // tushlik
+    'break_end'    => '13:30',
+    'slot_minutes' => 30,      // jadval qadami, xizmatlar davomiyligi shunga bo'linsin
+    'days_ahead'   => 7,       // necha kun oldinga yozilish mumkin
+    'days_off'     => [7],     // 1 = Dushanba ... 7 = Yakshanba. Usta botda alohida ocha oladi
 
-    // Bitta mijoz bir vaqtda nechta navbat ola oladi
-    'max_active_bookings' => 2,
-
-    // Xizmatlar va narxlar (so'mda). Bo'sh qoldirilsa [] — xizmat so'ralmaydi.
+    // Xizmatlar: narxi so'mda, davomiyligi daqiqada
     'services' => [
-        ['name' => 'Soch olish',          'price' => 50000],
-        ['name' => 'Soqol olish',         'price' => 30000],
-        ['name' => 'Soch + soqol',        'price' => 70000],
-        ['name' => 'Bolalar soch olishi', 'price' => 40000],
+        ['name' => 'Soch olish',    'price' => 30000,  'minutes' => 60],
+        ['name' => 'Soch va soqol', 'price' => 50000,  'minutes' => 60],
+        ['name' => 'Bolalar uchun', 'price' => 25000,  'minutes' => 30],
+        ['name' => 'Faqat soqol',   'price' => 25000,  'minutes' => 30],
+        ['name' => 'Kuyov xizmati', 'price' => 100000, 'minutes' => 60],
     ],
 
-    // Navbatdan necha daqiqa oldin mijozga eslatma yuborilsin (0 — yuborilmaydi)
-    'reminder_minutes' => 60,
+    // Qoidalar
+    'max_active_bookings' => 2, // bitta mijozda bir vaqtda nechta navbat
+    'max_changes'         => 2, // bitta navbatni necha marta o'zgartirish mumkin
+    'late_cancel_hours'   => 3, // shundan kam qolsa, bekor qilishdan oldin qo'ng'iroq so'raladi
 
-    // Bron oynasi (Mini App) manzili, https bilan. Bo'sh qolsa, tugmali usul ishlaydi.
+    // Eslatmalar
+    'daily_list_time'   => '08:00', // ustaga bugungi ro'yxat
+    'day_reminder_time' => '18:00', // mijozga bir kun oldin
+    'reminder_minutes'  => 60,      // mijozga navbatdan necha daqiqa oldin
+
+    // Navbat oynasi (Mini App) manzili, https bilan. Bo'sh qolsa, tugmali usul ishlaydi.
     'webapp_url' => '',
 
-    // Xaritadagi joylashuv ("Ma'lumot" bosilganda yuboriladi). Bilmasangiz null qoldiring.
-    // Google Maps'da joyni bosib turing — chiqqan ikki raqam: lat, lng
-    'location' => null, // masalan: ['lat' => 40.6200, 'lng' => 72.5100],
+    // Xaritadagi joylashuv, masalan: ['lat' => 40.6200, 'lng' => 72.5100]
+    'location' => null,
 ];

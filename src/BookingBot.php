@@ -1,37 +1,40 @@
 <?php
 
 /**
- * Sartaroshxonaga navbatga yozilish boti — barcha mantiq shu yerda.
+ * Arslonbek Barbershop: navbatga yozilish boti.
  *
- * Mijoz uchun bosqichlar:
- *   1. Kun tanlash      (inline tugmalar)
- *   2. Vaqt tanlash     (🟢 bo'sh / 🔴 band)
- *   3. Xizmat tanlash   (soch, soqol... narxi bilan) — config'da xizmatlar bo'lsa
- *   4. Telefon raqam    (tugma orqali, qo'lda yoki oldingi raqam)
- *   5. Izoh / xat       (ixtiyoriy)
- *   6. Tasdiqlash
+ * Bu faylda mijoz qismi. Usta paneli AdminPanel.php da,
+ * avtomatik eslatmalar Reminders.php da.
  *
- * Admin (sartarosh) uchun:
- *   📒 Bugungi / 📅 Ertangi navbatlar ro'yxati
- *   🛠 Jadvalni boshqarish: vaqtni yopish/ochish, kunni yopish, navbatni bekor qilish
+ * Navbat olish: xizmat → kun → vaqt → (ism → telefon, faqat birinchi marta) → izoh → tasdiqlash
  */
 class BookingBot
 {
-    // Mijoz menyusi
-    private const BTN_BOOK   = '✂️ Navbatga yozilish';
-    private const BTN_MY     = '📋 Mening navbatlarim';
-    private const BTN_INFO   = 'ℹ️ Ma\'lumot';
-    private const BTN_CANCEL = '❌ Bekor qilish';
-    private const BTN_SKIP   = '➡️ Izohsiz davom etish';
+    use AdminPanel;
+    use Reminders;
+
+    // Mijoz tugmalari
+    private const BTN_BOOK    = '✂️ Navbatga yozilish';
+    private const BTN_MY      = '📋 Mening navbatlarim';
+    private const BTN_INFO    = 'ℹ️ Manzil va narxlar';
     private const BTN_WINDOW  = '📅 Jadvalni ochish';
     private const BTN_CLASSIC = '📝 Oynasiz yozilish';
+    private const BTN_HOME    = '⬅️ Bosh menyu';
+    private const BTN_SKIP    = '➡️ Izohsiz davom etish';
 
-    // Admin menyusi
-    private const BTN_ADM_TODAY    = '📒 Bugungi navbatlar';
-    private const BTN_ADM_TOMORROW = '📅 Ertangi navbatlar';
-    private const BTN_ADM_MANAGE   = '🛠 Jadvalni boshqarish';
+    // Usta tugmalari
+    private const BTN_ALL      = '📒 Barcha navbatlar';
+    private const BTN_TODAY    = '☀️ Bugun';
+    private const BTN_TOMORROW = '🌙 Ertaga';
+    private const BTN_ADD      = "➕ Mijoz qo'shish";
+    private const BTN_MANAGE   = '🛠 Ish jadvali';
+    private const BTN_NOPHONE  = '➡️ Raqamsiz saqlash';
 
-    private const NOTE_MAX_LENGTH = 300;
+    private const NOTE_MAX           = 300;
+    private const MESSAGE_MAX        = 3500;    // Telegram bitta xabarga 4096 belgi sig'diradi
+    private const DAY_REMINDER_UNTIL = '23:00'; // kech yoqilgan bot tunda bezovta qilmasin
+    private const KEEP_BACKUPS       = 14;
+    private const EXPIRED            = "Bu tugma eskirgan. Menyudan qaytadan boshlang.";
 
     public function __construct(
         private Telegram $tg,
@@ -45,871 +48,853 @@ class BookingBot
     {
         if (isset($update['message'])) {
             $this->handleMessage($update['message']);
-        } elseif (isset($update['callback_query'])) {
+        } elseif (isset($update['callback_query']['message'])) {
             $this->handleCallback($update['callback_query']);
         }
     }
 
-    /**
-     * Vaqti yaqinlashgan mijozlarga eslatma yuboradi.
-     * bot.php har aylanishda (taxminan har 20 soniyada) chaqiradi.
-     */
-    public function sendReminders(): void
-    {
-        $minutes = $this->reminderMinutes();
-        if ($minutes <= 0) {
-            return;
-        }
-
-        $now   = $this->schedule->now();
-        $until = $now->modify("+{$minutes} minutes");
-        $due   = $this->db->dueReminders($now->format('Y-m-d H:i'), $until->format('Y-m-d H:i'));
-
-        foreach ($due as $b) {
-            $this->db->markReminded((int) $b['id']); // avval belgilaymiz — ikki marta yuborilmasin
-            $when = $b['date'] === $now->format('Y-m-d') ? 'Bugun' : $this->schedule->label($b['date']);
-
-            $this->tg->sendMessage(
-                (int) $b['user_id'],
-                "⏰ <b>Eslatma!</b>\n\n"
-                . "{$when} soat <b>{$b['time']}</b> da sizni <b>{$this->e($this->config['shop_name'])}</b> da kutamiz 💈\n"
-                . "📍 {$this->e($this->config['address'])}\n\n"
-                . "Kela olmasangiz, iltimos navbatni bekor qiling: «" . self::BTN_MY . "»"
-            );
-        }
-    }
-
     // =====================================================================
-    //  Oddiy xabarlar (matn, kontakt)
+    //  Xabarlar
     // =====================================================================
 
     private function handleMessage(array $message): void
     {
-        // Faqat shaxsiy chatda ishlaymiz
         if (($message['chat']['type'] ?? '') !== 'private') {
-            return;
+            return; // faqat shaxsiy chatda ishlaymiz
         }
 
-        $chatId = $message['chat']['id'];
-        $userId = $message['from']['id'];
+        $chatId = (int) $message['chat']['id'];
+        $userId = (int) $message['from']['id'];
         $text   = trim($message['text'] ?? '');
-        $state  = $this->db->getState($userId);
 
-        // --- Har qanday bosqichda ishlaydigan buyruqlar ---
-        if ($text === '/start' || $text === self::BTN_CANCEL) {
-            $this->db->clearState($userId);
-            if ($text === '/start') {
-                $greeting = "Assalomu alaykum, <b>" . $this->e($message['from']['first_name'] ?? '') . "</b>! 💈\n"
-                    . "<b>{$this->e($this->config['shop_name'])}</b> botiga xush kelibsiz.\n\n"
-                    . "Navbatga yozilish uchun pastdagi tugmani bosing.";
-                if ($this->isAdmin($userId)) {
-                    $greeting .= "\n\n🔑 Siz adminsiz — pastda qo'shimcha tugmalar bor.";
-                }
-            } else {
-                $greeting = "Bekor qilindi.";
-            }
-            $this->tg->sendMessage($chatId, $greeting, $this->mainMenu($userId));
-            return;
-        }
-
-        if ($text === '/myid') {
-            $this->tg->sendMessage($chatId, "Sizning ID: <code>{$userId}</code>");
-            return;
-        }
-
-        // --- Admin tugmalari ---
-        if ($this->isAdmin($userId)) {
-            switch ($text) {
-                case self::BTN_ADM_TODAY:
-                case '/bugun':
-                    $this->db->clearState($userId);
-                    $this->sendAdminList($chatId, 'today');
-                    return;
-
-                case self::BTN_ADM_TOMORROW:
-                case '/ertaga':
-                    $this->db->clearState($userId);
-                    $this->sendAdminList($chatId, 'tomorrow');
-                    return;
-
-                case self::BTN_ADM_MANAGE:
-                    $this->db->clearState($userId);
-                    [$msg, $kb] = $this->adminDaysView();
-                    $this->tg->sendMessage($chatId, $msg, $kb);
-                    return;
-            }
-        }
-
-        // --- Bron oynasidan (Mini App) kelgan tanlov ---
         if (isset($message['web_app_data'])) {
-            $this->receiveWindowChoice($chatId, $userId, (string) ($message['web_app_data']['data'] ?? ''));
+            $this->receiveWindow($chatId, $userId, (string) ($message['web_app_data']['data'] ?? ''));
             return;
         }
 
-        // --- Foydalanuvchi biror bosqichda turgan bo'lsa ---
-        if ($state['step'] === 'phone') {
-            $this->receivePhone($message, $state['data']);
-            return;
-        }
-        if ($state['step'] === 'note') {
-            $this->receiveNote($chatId, $userId, $text, $state['data']);
-            return;
-        }
-
-        // --- Asosiy menyu ---
+        // Menyu tugmalari har qanday bosqichda ishlaydi
         switch ($text) {
+            case '/start':
+                $this->db->clearState($userId);
+                $this->sendWelcome($chatId, $userId, $message['from']['first_name'] ?? '');
+                return;
+            case '/myid':
+                $this->tg->sendMessage($chatId, "Sizning ID: <code>{$userId}</code>");
+                return;
+            case self::BTN_HOME:
+                $this->db->clearState($userId);
+                $this->tg->sendMessage($chatId, "Bosh menyu 👇", $this->mainMenu($userId));
+                return;
             case self::BTN_BOOK:
-                $this->db->clearState($userId);
-                if ($this->windowUrl() !== null) {
-                    $this->sendWindowButton($chatId, "Pastdagi «" . self::BTN_WINDOW . "» tugmasini bosing va qulay vaqtni tanlang 👇");
-                    break;
-                }
-                [$msg, $kb] = $this->daysView();
-                $this->tg->sendMessage($chatId, $msg, $kb);
-                break;
-
+                $this->startBooking($chatId, $userId, true);
+                return;
             case self::BTN_CLASSIC:
-                $this->db->clearState($userId);
-                [$msg, $kb] = $this->daysView();
-                $this->tg->sendMessage($chatId, $msg, $kb);
-                break;
-
+                $this->startBooking($chatId, $userId, false);
+                return;
             case self::BTN_MY:
-                [$msg, $kb] = $this->myBookingsView($userId);
-                $this->tg->sendMessage($chatId, $msg, $kb);
-                break;
-
+                $this->db->clearState($userId);
+                $this->sendMyBookings($chatId, $userId);
+                return;
             case self::BTN_INFO:
-                $this->tg->sendMessage($chatId, $this->infoText());
-                $loc = $this->config['location'] ?? null;
-                if (!empty($loc['lat']) && !empty($loc['lng'])) {
-                    $this->tg->sendLocation($chatId, (float) $loc['lat'], (float) $loc['lng']);
-                }
-                break;
+                $this->db->clearState($userId);
+                $this->sendInfo($chatId, $userId);
+                return;
+        }
+        if ($this->isAdmin($userId) && $this->handleAdminMessage($chatId, $userId, $text)) {
+            return;
+        }
 
-            default:
-                $this->tg->sendMessage($chatId, "Iltimos, menyudan tanlang 👇", $this->mainMenu($userId));
+        // Bot javob kutayotgan bosqichlar
+        $state = $this->db->getState($userId);
+        match ($state['step']) {
+            'name'   => $this->receiveName($chatId, $userId, $text, $state['data']),
+            'phone'  => $this->receivePhone($chatId, $userId, $message, $state['data']),
+            'note'   => $this->receiveNote($chatId, $userId, $text, $state['data']),
+            'aname'  => $this->receiveAdminName($chatId, $userId, $text, $state['data']),
+            'aphone' => $this->receiveAdminPhone($chatId, $userId, $message, $state['data']),
+            default  => $this->tg->sendMessage($chatId, "Iltimos, menyudan tanlang 👇", $this->mainMenu($userId)),
+        };
+    }
+
+    private function sendWelcome(int $chatId, int $userId, string $firstName): void
+    {
+        $text = "Assalomu alaykum, <b>{$this->e($firstName)}</b>! 💈\n"
+            . "<b>{$this->e($this->config['shop_name'])}</b> ga xush kelibsiz.\n\n"
+            . "Bu yerda navbatga yozilasiz, vaqtini o'zgartirasiz yoki bekor qilasiz.";
+        if ($this->isAdmin($userId)) {
+            $text .= "\n\n🔑 Sizda usta tugmalari ham bor.";
+        }
+        $this->tg->sendMessage($chatId, $text, $this->mainMenu($userId));
+    }
+
+    private function sendInfo(int $chatId, int $userId): void
+    {
+        $c    = $this->config;
+        $text = "💈 <b>{$this->e($c['shop_name'])}</b>\n\n"
+            . "📍 {$this->e($c['address'])}\n"
+            . "📞 {$this->e($c['shop_phone'])}\n"
+            . "🕙 {$c['work_start']}–{$c['work_end']}, tushlik {$c['break_start']}–{$c['break_end']}\n"
+            . "🗓 Yakshanba odatda dam olish kuni\n\n"
+            . "💰 <b>Narxlar</b>";
+        foreach ($this->config['services'] as $s) {
+            $text .= "\n• {$this->e($s['name'])}: <b>{$this->price($s['price'])}</b>, {$this->duration($s['minutes'])}";
+        }
+        $this->tg->sendMessage($chatId, $text . "\n\n" . $this->rulesText(), $this->mainMenu($userId));
+
+        $loc = $c['location'] ?? null;
+        if (!empty($loc['lat']) && !empty($loc['lng'])) {
+            $this->tg->sendLocation($chatId, (float) $loc['lat'], (float) $loc['lng']);
         }
     }
 
     // =====================================================================
-    //  Bron oynasi (Telegram Mini App, docs/index.html)
+    //  Navbat olish
+    // =====================================================================
+
+    private function startBooking(int $chatId, int $userId, bool $useWindow): void
+    {
+        $this->db->clearState($userId);
+        if ($this->limitReached($userId)) {
+            $this->sendLimit($chatId, $userId);
+            return;
+        }
+        if ($useWindow && $this->windowUrl($userId) !== null) {
+            $this->sendWindowButton($chatId, $userId, "Pastdagi «" . self::BTN_WINDOW . "» tugmasini bosib, qulay vaqtni tanlang 👇");
+            return;
+        }
+        $this->db->setState($userId, 'pick', ['mode' => 'client']);
+        $this->show($chatId, null, $this->servicesView());
+    }
+
+    private function limitReached(int $userId): bool
+    {
+        return count($this->db->upcoming($userId, $this->nowString())) >= $this->config['max_active_bookings'];
+    }
+
+    private function sendLimit(int $chatId, int $userId): void
+    {
+        $this->tg->sendMessage(
+            $chatId,
+            "Sizda {$this->config['max_active_bookings']} ta navbat bor, bundan ko'p olib bo'lmaydi.\n"
+            . "Vaqtini o'zgartirish yoki bekor qilish: «" . self::BTN_MY . "»",
+            $this->mainMenu($userId)
+        );
+    }
+
+    /** Vaqt tanlandi. Tanish mijozdan ism va telefon qayta so'ralmaydi. */
+    private function afterPick(int $chatId, int $userId, array $data): void
+    {
+        $this->tg->sendMessage($chatId, "✅ <b>{$this->when($data)}</b>\n✂️ {$this->serviceText($data)}");
+
+        $client = $this->db->client($userId);
+        if ($client === null) {
+            $this->askName($chatId, $userId, $data);
+        } else {
+            $this->askNote($chatId, $userId, $data + $client);
+        }
+    }
+
+    private function askName(int $chatId, int $userId, array $data): void
+    {
+        $this->db->setState($userId, 'name', $data);
+        $this->tg->sendMessage($chatId, "👤 Ismingizni yozing:", $this->homeKeyboard());
+    }
+
+    private function receiveName(int $chatId, int $userId, string $text, array $data): void
+    {
+        $name = $this->cleanName($text);
+        if ($name === null) {
+            $this->tg->sendMessage($chatId, "Ismingizni harflar bilan yozing, masalan: <b>Jasur</b>", $this->homeKeyboard());
+            return;
+        }
+        $data['name'] = $name;
+        $this->db->setState($userId, 'phone', $data);
+        $this->tg->sendMessage(
+            $chatId,
+            "📱 Telefon raqamingizni yuboring. Kerak bo'lsa, usta siz bilan bog'lanadi.\n\n"
+            . "Pastdagi tugmani bosing yoki yozing: <code>901234567</code>",
+            $this->phoneKeyboard()
+        );
+    }
+
+    private function receivePhone(int $chatId, int $userId, array $message, array $data): void
+    {
+        $phone = $this->normalizePhone($message['contact']['phone_number'] ?? ($message['text'] ?? ''), isset($message['contact']));
+        if ($phone === null) {
+            $this->tg->sendMessage(
+                $chatId,
+                "Raqam to'liq emas. Masalan: <code>901234567</code>\nYoki pastdagi «📱 Raqamni yuborish» tugmasini bosing.",
+                $this->phoneKeyboard()
+            );
+            return;
+        }
+        $data['phone'] = $phone;
+        $this->db->saveClient($userId, $data['name'], $phone);
+
+        if (array_key_exists('note', $data)) { // ism yoki raqamni tuzatgan, izoh oldin yozilgan
+            $this->askConfirm($chatId, $userId, $data);
+        } else {
+            $this->askNote($chatId, $userId, $data);
+        }
+    }
+
+    private function askNote(int $chatId, int $userId, array $data): void
+    {
+        $this->db->setState($userId, 'note', $data);
+        $this->tg->sendMessage(
+            $chatId,
+            "✍️ Ustaga aytadigan gapingiz bormi? Yozib qoldiring.\nMasalan: <i>yonlarini kaltaroq qiling</i>",
+            ['keyboard' => [[['text' => self::BTN_SKIP]], [['text' => self::BTN_HOME]]], 'resize_keyboard' => true]
+        );
+    }
+
+    private function receiveNote(int $chatId, int $userId, string $text, array $data): void
+    {
+        if ($text === '' || mb_strlen($text) > self::NOTE_MAX) {
+            $this->tg->sendMessage($chatId, $text === ''
+                ? "Izohni matn qilib yozing yoki «" . self::BTN_SKIP . "» ni bosing."
+                : "Izoh uzun bo'lib ketdi, " . self::NOTE_MAX . " belgidan oshmasin.");
+            return;
+        }
+        $data['note'] = $text === self::BTN_SKIP ? null : $text;
+        $this->askConfirm($chatId, $userId, $data);
+    }
+
+    private function askConfirm(int $chatId, int $userId, array $data): void
+    {
+        $this->db->setState($userId, 'confirm', $data);
+        $this->tg->sendMessage($chatId, "Oxirgi qadam 👇", ['remove_keyboard' => true]);
+        $this->tg->sendMessage($chatId, "<b>Hammasi to'g'rimi?</b>\n\n" . $this->summary($data), ['inline_keyboard' => [
+            [['text' => '✅ Ha, tasdiqlayman', 'callback_data' => 'confirm']],
+            [['text' => '✏️ Ism yoki raqam', 'callback_data' => 'editme'], ['text' => '❌ Kerak emas', 'callback_data' => 'abort']],
+        ]]);
+    }
+
+    private function confirmBooking(array $cb, int $chatId, int $messageId, int $userId): void
+    {
+        $state = $this->db->getState($userId);
+        if ($state['step'] !== 'confirm') {
+            $this->expire($cb, $chatId, $messageId);
+            return;
+        }
+        $d = $state['data'];
+        $this->db->clearState($userId);
+
+        if ($this->limitReached($userId)) {
+            $this->tg->answerCallback($cb['id']);
+            $this->tg->editMessage($chatId, $messageId, "Navbat olinmadi.");
+            $this->sendLimit($chatId, $userId);
+            return;
+        }
+
+        $username = $cb['from']['username'] ?? null;
+        $id = !$this->bookable($d['date'], $d['time'], $d['minutes']) ? null : $this->db->addBooking([
+            'user_id' => $userId, 'username' => $username,
+            'name' => $d['name'], 'phone' => $d['phone'], 'note' => $d['note'],
+            'service' => $d['service'], 'price' => $d['price'], 'minutes' => $d['minutes'],
+            'date' => $d['date'], 'time' => $d['time'],
+        ] + $this->reminderFlags($d['date'], $d['time']));
+
+        if ($id === null) {
+            // Shu orada vaqt band bo'ldi yoki o'tib ketdi: xizmat o'sha, faqat vaqt qayta tanlanadi
+            $this->tg->answerCallback($cb['id'], "Afsus, bu vaqt band bo'lib qoldi. Boshqasini tanlang.", true);
+            $pick = ['mode' => 'client', 'service' => $d['service'], 'price' => $d['price'], 'minutes' => $d['minutes']];
+            $this->db->setState($userId, 'pick', $pick);
+            $this->tg->editMessage($chatId, $messageId, "Bu vaqt band bo'lib qoldi.");
+            $this->tg->sendMessage($chatId, "Boshqa vaqt tanlang 👇", $this->mainMenu($userId));
+            $this->show($chatId, null, $this->daysView($pick));
+            return;
+        }
+
+        $this->tg->answerCallback($cb['id'], "Navbat olindi!");
+        $this->tg->editMessage(
+            $chatId,
+            $messageId,
+            "🎉 <b>Navbatingiz band qilindi!</b>\n\n" . $this->summary($d)
+            . "\n\n📍 {$this->e($this->config['address'])}\n📞 {$this->e($this->config['shop_phone'])}\n\n" . $this->rulesText()
+        );
+        $this->tg->sendMessage($chatId, "Navbatingiz «" . self::BTN_MY . "» bo'limida turadi.", $this->mainMenu($userId));
+        $this->notifyAdmins("🆕 <b>Yangi navbat</b>\n\n" . $this->summary($d + ['username' => $username]));
+    }
+
+    // =====================================================================
+    //  Xabar ostidagi tugmalar
+    // =====================================================================
+
+    private function handleCallback(array $cb): void
+    {
+        $chatId    = (int) $cb['message']['chat']['id'];
+        $messageId = (int) $cb['message']['message_id'];
+        $userId    = (int) $cb['from']['id'];
+        [$action, $value] = array_pad(explode(':', $cb['data'] ?? '', 2), 2, '');
+
+        if (str_starts_with($action, 'adm_')) {
+            if ($this->isAdmin($userId)) {
+                $this->handleAdminCallback($cb, $chatId, $messageId, $userId, $action, $value);
+            } else {
+                $this->tg->answerCallback($cb['id'], "Bu tugma faqat usta uchun", true);
+            }
+            return;
+        }
+
+        switch ($action) {
+            // Xizmat, kun, vaqt tanlash (mijoz, vaqtni o'zgartirish va usta uchun bir xil)
+            case 'svcs':
+            case 'svc':
+            case 'days':
+            case 'day':
+            case 'time':
+                $this->pick($cb, $chatId, $messageId, $userId, $action, $value);
+                return;
+            case 'busy':
+                $this->tg->answerCallback($cb['id'], "🔴 Bu vaqt band. 🟢 bo'sh vaqtni tanlang.", true);
+                return;
+
+            // Navbat olish
+            case 'confirm':
+                $this->confirmBooking($cb, $chatId, $messageId, $userId);
+                return;
+            case 'editme':
+                $state = $this->db->getState($userId);
+                if ($state['step'] !== 'confirm') {
+                    $this->expire($cb, $chatId, $messageId);
+                    return;
+                }
+                $this->tg->answerCallback($cb['id']);
+                $this->tg->editMessage($chatId, $messageId, "✏️ Ism va raqamni yangilaymiz.");
+                $this->askName($chatId, $userId, $state['data']);
+                return;
+            case 'abort':
+                $this->db->clearState($userId);
+                $this->tg->answerCallback($cb['id']);
+                $this->tg->editMessage($chatId, $messageId, "Navbat olinmadi.");
+                $this->tg->sendMessage($chatId, "Bosh menyu 👇", $this->mainMenu($userId));
+                return;
+            case 'mvok':
+                $this->confirmMove($cb, $chatId, $messageId, $userId);
+                return;
+        }
+
+        // O'z navbati ustidagi amallar. Birovning navbatiga tegib bo'lmaydi.
+        $b = in_array($action, ['my', 'mv', 'del', 'delyes', 'keep', 'ok'], true) ? $this->db->booking((int) $value) : null;
+        if ($b === null || (int) $b['user_id'] !== $userId) {
+            $this->expire($cb, $chatId, $messageId);
+            return;
+        }
+        if ($b['status'] !== 'active' || $this->schedule->isPast($b['date'], $b['time'])) {
+            $this->tg->answerCallback($cb['id']);
+            $this->tg->editMessage($chatId, $messageId, $b['status'] !== 'active' ? "❌ Bu navbat bekor qilingan." : "Bu navbat vaqti o'tib ketgan.");
+            return;
+        }
+
+        switch ($action) {
+            case 'my':
+            case 'keep':
+                $this->db->clearState($userId);
+                $this->tg->answerCallback($cb['id'], $action === 'keep' ? "Navbatingiz joyida qoldi" : '');
+                $this->show($chatId, $messageId, $this->myCard($b));
+                break;
+            case 'ok':
+                $this->db->markComing((int) $b['id']);
+                $this->tg->answerCallback($cb['id'], "Rahmat, kutamiz!");
+                $this->tg->editMessage($chatId, $messageId, "👍 Rahmat, kutamiz!\n\n🗓 <b>{$this->when($b)}</b>\n📍 {$this->e($this->config['address'])}");
+                break;
+            case 'mv':
+                $this->tg->answerCallback($cb['id']);
+                $this->startMove($chatId, $messageId, $userId, $b);
+                break;
+            case 'del':
+                $this->tg->answerCallback($cb['id']);
+                $this->show($chatId, $messageId, $this->cancelView($b));
+                break;
+            case 'delyes':
+                $this->cancelByClient($cb, $chatId, $messageId, $userId, $b);
+                break;
+        }
+    }
+
+    /**
+     * Xizmat → kun → vaqt. Holatdagi 'mode':
+     *   client: mijoz navbat olyapti, move: navbat ko'chirilyapti, admin: usta mijoz qo'shyapti
+     */
+    private function pick(array $cb, int $chatId, int $messageId, int $userId, string $action, string $value): void
+    {
+        $state = $this->db->getState($userId);
+        $data  = $state['data'];
+        $mode  = $data['mode'] ?? '';
+        if ($state['step'] !== 'pick' || ($mode === 'admin' && !$this->isAdmin($userId))) {
+            $this->expire($cb, $chatId, $messageId);
+            return;
+        }
+
+        if ($action === 'svcs' && $mode !== 'move') {
+            $this->tg->answerCallback($cb['id']);
+            $this->show($chatId, $messageId, $this->servicesView());
+            return;
+        }
+        if ($action === 'svc' && $mode !== 'move' && isset($this->config['services'][(int) $value])) {
+            $service = $this->config['services'][(int) $value];
+            $data    = ['mode' => $mode, 'service' => $service['name'], 'price' => $service['price'], 'minutes' => $service['minutes']];
+            $this->db->setState($userId, 'pick', $data);
+            $this->tg->answerCallback($cb['id']);
+            $this->show($chatId, $messageId, $this->daysView($data));
+            return;
+        }
+        if (!isset($data['minutes'])) { // xizmat tanlanmagan, eski xabardagi tugma bosildi
+            $this->expire($cb, $chatId, $messageId);
+            return;
+        }
+
+        if ($action === 'day' && $this->isOpen($value)) {
+            $this->tg->answerCallback($cb['id']);
+            $this->show($chatId, $messageId, $this->timesView($data, $value));
+            return;
+        }
+        if ($action === 'time') {
+            [$date, $time] = array_pad(explode(' ', $value, 2), 2, '');
+            if (!$this->bookable($date, $time, $data['minutes'], $data['id'] ?? 0)) {
+                $this->tg->answerCallback($cb['id'], "Bu vaqt endi bo'sh emas. Boshqasini tanlang.", true);
+                $this->show($chatId, $messageId, $this->isOpen($date) ? $this->timesView($data, $date) : $this->daysView($data));
+                return;
+            }
+            $data['date'] = $date;
+            $data['time'] = $time;
+            $this->tg->answerCallback($cb['id']);
+            if ($mode === 'move') {
+                $this->askMoveConfirm($chatId, $messageId, $userId, $data);
+            } elseif ($mode === 'admin') {
+                $this->askAdminName($chatId, $messageId, $userId, $data);
+            } else {
+                $this->tg->editMessage($chatId, $messageId, "Vaqt tanlandi 👇");
+                $this->afterPick($chatId, $userId, $data);
+            }
+            return;
+        }
+
+        $this->tg->answerCallback($cb['id']);
+        $this->show($chatId, $messageId, $this->daysView($data));
+    }
+
+    private function expire(array $cb, int $chatId, int $messageId): void
+    {
+        $this->tg->answerCallback($cb['id'], self::EXPIRED, true);
+        $this->tg->editMessage($chatId, $messageId, "⌛ " . self::EXPIRED);
+    }
+
+    // =====================================================================
+    //  Navbat vaqtini o'zgartirish
+    // =====================================================================
+
+    /** Nega o'zgartirib bo'lmaydi? Mumkin bo'lsa null. */
+    private function moveProblem(array $b): ?string
+    {
+        if ($b['date'] <= $this->schedule->today()) {
+            return "Navbat bugun, vaqtini o'zgartirib bo'lmaydi. Kela olmasangiz, bekor qilishingiz mumkin.";
+        }
+        if ((int) $b['changes'] >= $this->config['max_changes']) {
+            return "Siz bu navbatni {$this->config['max_changes']} marta o'zgartirgansiz, boshqa o'zgartirib bo'lmaydi.";
+        }
+        return null;
+    }
+
+    private function startMove(int $chatId, ?int $messageId, int $userId, array $b): void
+    {
+        $problem = $this->moveProblem($b);
+        if ($problem !== null) {
+            $this->db->clearState($userId);
+            $this->show($chatId, $messageId, [
+                "⚠️ {$problem}\n\nNavbatingiz: <b>{$this->when($b)}</b>",
+                ['inline_keyboard' => [
+                    [['text' => '👍 Navbat qolsin', 'callback_data' => "keep:{$b['id']}"]],
+                    [['text' => '❌ Bekor qilish', 'callback_data' => "del:{$b['id']}"]],
+                ]],
+            ]);
+            return;
+        }
+        $data = $this->moveData($b, 'client');
+        $this->db->setState($userId, 'pick', $data);
+        $this->show($chatId, $messageId, $this->daysView($data));
+    }
+
+    private function moveData(array $b, string $by): array
+    {
+        return [
+            'mode' => 'move', 'by' => $by, 'id' => (int) $b['id'], 'old' => $this->when($b),
+            'service' => $b['service'], 'price' => $b['price'], 'minutes' => (int) $b['minutes'],
+        ];
+    }
+
+    private function askMoveConfirm(int $chatId, ?int $messageId, int $userId, array $data): void
+    {
+        $b = $this->db->booking($data['id']);
+        if ($data['date'] === $b['date'] && $data['time'] === $b['time']) {
+            $this->show($chatId, $messageId, [
+                "Bu navbatning hozirgi vaqti. Boshqa vaqt tanlang 👇",
+                $this->timesView($data, $data['date'])[1],
+            ]);
+            return;
+        }
+
+        $this->db->setState($userId, 'moveconfirm', $data);
+        $text = "🔄 <b>Vaqt o'zgartirilsinmi?</b>\n\nEski: {$data['old']}\nYangi: <b>{$this->when($data)}</b>";
+        if ($data['by'] === 'client') {
+            $left  = $this->config['max_changes'] - (int) $b['changes'] - 1;
+            $text .= "\n\n" . match (true) {
+                $data['date'] === $this->schedule->today() => "Yangi vaqt bugunga, keyin uni faqat bekor qila olasiz.",
+                $left > 0 => "Bundan keyin yana {$left} marta o'zgartira olasiz.",
+                default   => "Bu oxirgi o'zgartirish, keyin faqat bekor qila olasiz.",
+            };
+        }
+        $back = $data['by'] === 'admin' ? "adm_bk:{$b['id']}" : "keep:{$b['id']}";
+        $this->show($chatId, $messageId, [$text, ['inline_keyboard' => [
+            [['text' => "✅ Ha, o'zgartirilsin", 'callback_data' => 'mvok']],
+            [['text' => "Yo'q, eskisi qolsin", 'callback_data' => $back]],
+        ]]]);
+    }
+
+    private function confirmMove(array $cb, int $chatId, int $messageId, int $userId): void
+    {
+        $state   = $this->db->getState($userId);
+        $d       = $state['data'];
+        $b       = $state['step'] === 'moveconfirm' ? $this->db->booking($d['id']) : null;
+        $byAdmin = ($d['by'] ?? '') === 'admin';
+        if ($b === null || $b['status'] !== 'active' || ($byAdmin ? !$this->isAdmin($userId) : (int) $b['user_id'] !== $userId)) {
+            $this->expire($cb, $chatId, $messageId);
+            return;
+        }
+        // Tugma kech bosilgan bo'lishi mumkin, masalan yarim tundan keyin
+        if (!$byAdmin && $this->moveProblem($b) !== null) {
+            $this->tg->answerCallback($cb['id']);
+            $this->startMove($chatId, $messageId, $userId, $b);
+            return;
+        }
+
+        $flags = $this->reminderFlags($d['date'], $d['time']);
+        $moved = $this->bookable($d['date'], $d['time'], $d['minutes'], $d['id'])
+            && $this->db->moveBooking($d['id'], $d['date'], $d['time'], !$byAdmin, $flags['day_reminded'], $flags['reminded']);
+        if (!$moved) {
+            $this->tg->answerCallback($cb['id'], "Bu vaqt band bo'lib qoldi. Eski navbat joyida, boshqa vaqt tanlang.", true);
+            unset($d['date'], $d['time']);
+            $this->db->setState($userId, 'pick', $d);
+            $this->show($chatId, $messageId, $this->daysView($d));
+            return;
+        }
+
+        $this->db->clearState($userId);
+        $this->tg->answerCallback($cb['id'], "Vaqt o'zgardi");
+        $new = $this->db->booking($d['id']);
+
+        if ($byAdmin) {
+            $sent = $this->tellClient($new, "🔄 <b>Usta navbatingiz vaqtini o'zgartirdi</b>\n\nEski: {$d['old']}\nYangi: <b>{$this->when($new)}</b>\n\n"
+                . "To'g'ri kelmasa, qo'ng'iroq qiling: {$this->e($this->config['shop_phone'])}");
+            [$text, $kb] = $this->adminCard($new);
+            $this->show($chatId, $messageId, ["🔄 <b>Vaqt o'zgardi.</b> {$sent}\n\n{$text}", $kb]);
+            return;
+        }
+        [$text, $kb] = $this->myCard($new);
+        $this->show($chatId, $messageId, ["✅ <b>Vaqt o'zgardi!</b>\n\n{$text}", $kb]);
+        $this->notifyAdmins("🔄 <b>Mijoz vaqtini o'zgartirdi</b>\n\n👤 {$this->e($new['name'])}, {$this->e($new['phone'])}\n"
+            . "Eski: {$d['old']}\nYangi: <b>{$this->when($new)}</b>\n✂️ {$this->serviceText($new)}");
+    }
+
+    // =====================================================================
+    //  Navbatni bekor qilish
+    // =====================================================================
+
+    private function isLate(array $b): bool
+    {
+        return $this->schedule->minutesUntil($b['date'], $b['time']) < $this->config['late_cancel_hours'] * 60;
+    }
+
+    private function timeLeft(array $b): string
+    {
+        return $this->duration(max(1, $this->schedule->minutesUntil($b['date'], $b['time'])));
+    }
+
+    private function cancelView(array $b): array
+    {
+        $text = $this->isLate($b)
+            ? "⚠️ <b>Navbatingizga {$this->timeLeft($b)} qoldi</b>\n\n"
+                . "Usta sizni kutyapti. Iltimos, avval qo'ng'iroq qilib aytib qo'ying:\n📞 <b>{$this->e($this->config['shop_phone'])}</b>\n\n"
+                . "Keyin bekor qilishingiz mumkin.\n\n🗓 {$this->when($b)}"
+            : "<b>Navbat bekor qilinsinmi?</b>\n\n🗓 {$this->when($b)}\n✂️ {$this->serviceText($b)}";
+        return [$text, ['inline_keyboard' => [
+            [['text' => '👍 Navbat qolsin', 'callback_data' => "keep:{$b['id']}"]],
+            [['text' => '❌ Ha, bekor qilinsin', 'callback_data' => "delyes:{$b['id']}"]],
+        ]]];
+    }
+
+    private function cancelByClient(array $cb, int $chatId, int $messageId, int $userId, array $b): void
+    {
+        $this->db->cancelBooking((int) $b['id'], 'client');
+        $this->db->clearState($userId);
+        $this->tg->answerCallback($cb['id'], "Navbat bekor qilindi");
+        $this->tg->editMessage($chatId, $messageId, "❌ <b>Navbat bekor qilindi</b>\n\n🗓 {$this->when($b)}\n\nYana kelmoqchi bo'lsangiz: «" . self::BTN_BOOK . "»");
+
+        $this->notifyAdmins("❌ <b>Mijoz navbatni bekor qildi</b>"
+            . ($this->isLate($b) ? "\n⚠️ Navbatga {$this->timeLeft($b)} qolgan edi" : '')
+            . "\n\n{$this->summary($b)}\n\n🟢 Bu vaqt endi bo'sh.");
+    }
+
+    // =====================================================================
+    //  Navbat oynasi (Telegram Mini App, docs/index.html)
     // =====================================================================
 
     /**
-     * Oyna manzili. Jadval "d" parametrida beriladi: faqat bo'sh/band belgisi,
-     * mijozlarning ismi yoki telefoni hech qachon qo'shilmaydi.
+     * Jadval manzilning "d" parametrida beriladi. Boshqa mijozlardan faqat band vaqt ko'rinadi,
+     * ism va telefon hech qachon qo'shilmaydi.
      */
-    private function windowUrl(): ?string
+    private function windowUrl(int $userId): ?string
     {
         $base = $this->config['webapp_url'] ?? '';
         if ($base === '') {
-            return null; // oyna yoqilmagan, eski tugmali usul ishlaydi
+            return null;
         }
 
-        $slots = $this->schedule->slots();
+        $cells = $this->schedule->cells();
         $days  = [];
-        foreach (array_keys($this->schedule->availableDays()) as $date) {
-            $booked = $this->db->bookedTimes($date);
-            $mask   = '';
-            foreach ($slots as $time) {
-                $mask .= $this->schedule->isPast($date, $time) ? '-' : (in_array($time, $booked, true) ? '0' : '1');
-            }
-            $days[$date] = $mask;
+        foreach ($this->openDates() as $date) {
+            $days[$date] = implode('', array_map(fn($t) => match (true) {
+                $this->schedule->isPast($date, $t)                    => '-',
+                $this->db->isFree($date, $t, $this->schedule->step()) => '1',
+                default                                               => '0',
+            }, $cells));
         }
+
+        $mine = array_map(fn($b) => [
+            (int) $b['id'], $b['date'], $b['time'], $b['service'], (int) $b['minutes'],
+            $this->moveProblem($b) === null ? $this->config['max_changes'] - (int) $b['changes'] : 0,
+        ], $this->db->upcoming($userId, $this->nowString()));
 
         $json = json_encode([
             'n' => $this->config['shop_name'],
             'h' => "{$this->config['work_start']}–{$this->config['work_end']}",
-            'm' => $this->config['slot_minutes'],
-            's' => array_map(fn($s) => [$s['name'], $s['price']], $this->services()),
-            't' => $slots,
+            'l' => [$this->config['break_start'], $this->config['break_end']],
+            'p' => $this->schedule->step(),
+            's' => array_map(fn($s) => [$s['name'], $s['price'], $s['minutes']], $this->config['services']),
+            't' => $cells,
             'd' => (object) $days,
+            'b' => $mine,
         ], JSON_UNESCAPED_UNICODE);
 
-        return $base . '?d=' . rtrim(strtr(base64_encode($json), '+/', '-_'), '=');
+        return $base . '?v=2&d=' . rtrim(strtr(base64_encode($json), '+/', '-_'), '=');
     }
 
     /** Tugma har safar yangidan yuboriladi, shunda ichidagi jadval yangi bo'ladi */
-    private function sendWindowButton(int $chatId, string $text): void
+    private function sendWindowButton(int $chatId, int $userId, string $text): void
     {
         $this->tg->sendMessage($chatId, $text, [
             'keyboard' => [
-                [['text' => self::BTN_WINDOW, 'web_app' => ['url' => $this->windowUrl()]]],
-                [['text' => self::BTN_CLASSIC], ['text' => self::BTN_CANCEL]],
+                [['text' => self::BTN_WINDOW, 'web_app' => ['url' => $this->windowUrl($userId)]]],
+                [['text' => self::BTN_CLASSIC], ['text' => self::BTN_HOME]],
             ],
             'resize_keyboard' => true,
         ]);
     }
 
     /** Oynadan kelgan ma'lumotga ishonmaymiz: hammasini qayta tekshiramiz */
-    private function receiveWindowChoice(int $chatId, int $userId, string $json): void
+    private function receiveWindow(int $chatId, int $userId, string $json): void
     {
-        $choice = json_decode($json, true);
-        $date   = is_string($choice['date'] ?? null) ? $choice['date'] : '';
-        $time   = is_string($choice['time'] ?? null) ? $choice['time'] : '';
+        $in   = json_decode($json, true);
+        $in   = is_array($in) ? $in : [];
+        $date = is_string($in['date'] ?? null) ? $in['date'] : '';
+        $time = is_string($in['time'] ?? null) ? $in['time'] : '';
         $this->db->clearState($userId);
 
-        $problem = null;
-        if (!$this->schedule->isBookable($date, $time)) {
-            $problem = "Bu vaqt o'tib ketgan yoki mavjud emas.";
-        } elseif (in_array($time, $this->db->bookedTimes($date), true)) {
-            $problem = "Afsus, bu vaqt hozirgina band bo'ldi.";
-        }
-
-        $data     = ['date' => $date, 'time' => $time];
-        $services = $this->services();
-        if ($problem === null && $services !== []) {
-            $index   = is_int($choice['svc'] ?? null) ? $choice['svc'] : -1;
-            $service = $services[$index] ?? null;
-            if ($service === null) {
-                $problem = "Xizmat topilmadi.";
-            } else {
-                $data['service'] = "{$service['name']} — " . $this->price($service['price']);
-            }
-        }
-
-        if ($problem !== null) {
-            if ($this->windowUrl() !== null) {
-                $this->sendWindowButton($chatId, "{$problem} Jadval yangilandi, qaytadan tanlang 👇");
-            } else {
-                $this->tg->sendMessage($chatId, $problem, $this->mainMenu($userId));
-            }
-            return;
-        }
-
-        if (count($this->db->upcomingBookings($userId, $this->nowString())) >= $this->config['max_active_bookings']) {
-            $this->tg->sendMessage(
-                $chatId,
-                "Sizda allaqachon {$this->config['max_active_bookings']} ta faol navbat bor. Avval birini bekor qiling: «" . self::BTN_MY . "»",
-                $this->mainMenu($userId)
-            );
-            return;
-        }
-
-        $this->askPhone($chatId, null, $userId, $data);
-    }
-
-    /** Telefon raqamni qabul qilish */
-    private function receivePhone(array $message, array $data): void
-    {
-        $chatId = $message['chat']['id'];
-        $userId = $message['from']['id'];
-
-        $raw   = $message['contact']['phone_number'] ?? ($message['text'] ?? '');
-        $phone = $this->normalizePhone($raw);
-
-        if ($phone === null) {
-            $this->tg->sendMessage(
-                $chatId,
-                "❗ Raqam noto'g'ri. Masalan: <code>+998901234567</code> yoki <code>901234567</code>\n"
-                . "Yoki pastdagi «📱 Raqamni yuborish» tugmasini bosing.",
-                $this->phoneKeyboard($userId)
-            );
-            return;
-        }
-
-        $data['phone'] = $phone;
-        $this->db->setState($userId, 'note', $data);
-
-        $this->tg->sendMessage(
-            $chatId,
-            "✍️ Sartaroshga izoh yoki xat qoldirishingiz mumkin.\n"
-            . "Masalan: <i>«soqol ham olinadi»</i>, <i>«bolam uchun»</i>, <i>«10 daqiqa kechikishim mumkin»</i>.\n\n"
-            . "Izoh kerak bo'lmasa — «" . self::BTN_SKIP . "» tugmasini bosing.",
-            [
-                'keyboard'        => [[['text' => self::BTN_SKIP]], [['text' => self::BTN_CANCEL]]],
-                'resize_keyboard' => true,
-            ]
-        );
-    }
-
-    /** Izohni qabul qilish va tasdiqlashni so'rash */
-    private function receiveNote(int $chatId, int $userId, string $text, array $data): void
-    {
-        if ($text === '') {
-            $this->tg->sendMessage($chatId, "Izohni matn ko'rinishida yozing yoki «" . self::BTN_SKIP . "» ni bosing.");
-            return;
-        }
-        if (mb_strlen($text) > self::NOTE_MAX_LENGTH) {
-            $this->tg->sendMessage($chatId, "❗ Izoh juda uzun. Ko'pi bilan " . self::NOTE_MAX_LENGTH . " ta belgi.");
-            return;
-        }
-
-        $data['note'] = $text === self::BTN_SKIP ? null : $text;
-        $this->db->setState($userId, 'confirm', $data);
-
-        // Reply klaviaturani olib tashlaymiz, keyin tasdiqlash xabarini yuboramiz
-        $this->tg->sendMessage($chatId, "Deyarli tayyor! 👇", ['remove_keyboard' => true]);
-        $this->tg->sendMessage(
-            $chatId,
-            "<b>Ma'lumotlarni tekshiring:</b>\n\n" . $this->bookingSummary($data),
-            ['inline_keyboard' => [[
-                ['text' => '✅ Tasdiqlash', 'callback_data' => 'confirm'],
-                ['text' => '❌ Bekor qilish', 'callback_data' => 'abort'],
-            ]]]
-        );
-    }
-
-    // =====================================================================
-    //  Inline tugmalar (callback) — mijoz
-    // =====================================================================
-
-    private function handleCallback(array $cb): void
-    {
-        $chatId    = $cb['message']['chat']['id'];
-        $messageId = $cb['message']['message_id'];
-        $userId    = $cb['from']['id'];
-        [$action, $value] = array_pad(explode(':', $cb['data'] ?? '', 2), 2, '');
-
-        if (str_starts_with($action, 'adm_')) {
-            if (!$this->isAdmin($userId)) {
-                $this->tg->answerCallback($cb['id'], "Ruxsat yo'q", true);
+        // Mavjud navbat: vaqtini o'zgartirish yoki bekor qilish
+        $id = $in['move'] ?? $in['cancel'] ?? null;
+        if ($id !== null) {
+            $b = is_int($id) ? $this->db->booking($id) : null;
+            if ($b === null || (int) $b['user_id'] !== $userId || $b['status'] !== 'active' || $this->schedule->isPast($b['date'], $b['time'])) {
+                $this->tg->sendMessage($chatId, "Bu navbat topilmadi yoki vaqti o'tgan.", $this->mainMenu($userId));
                 return;
             }
-            $this->handleAdminCallback($cb, $action, $value);
-            return;
-        }
-
-        switch ($action) {
-            case 'days': // ortga — kunlar ro'yxatiga
-                $this->tg->answerCallback($cb['id']);
-                [$msg, $kb] = $this->daysView();
-                $this->tg->editMessage($chatId, $messageId, $msg, $kb);
-                break;
-
-            case 'day': // kun tanlandi
-                if (!isset($this->schedule->availableDays()[$value])) {
-                    $this->tg->answerCallback($cb['id'], "Bu kunga yozilib bo'lmaydi", true);
-                    [$msg, $kb] = $this->daysView();
-                    $this->tg->editMessage($chatId, $messageId, $msg, $kb);
-                    return;
-                }
-                $this->tg->answerCallback($cb['id']);
-                [$msg, $kb] = $this->timesView($value);
-                $this->tg->editMessage($chatId, $messageId, $msg, $kb);
-                break;
-
-            case 'busy':
-                $this->tg->answerCallback($cb['id'], "🔴 Bu vaqt band. Iltimos, 🟢 yashil vaqtlardan birini tanlang.", true);
-                break;
-
-            case 'time': // vaqt tanlandi
-                $this->chooseTime($cb, $value);
-                break;
-
-            case 'svc': // xizmat tanlandi
-                $this->chooseService($cb, (int) $value);
-                break;
-
-            case 'confirm':
-                $this->confirmBooking($cb);
-                break;
-
-            case 'abort':
-                $this->db->clearState($userId);
-                $this->tg->answerCallback($cb['id']);
-                $this->tg->editMessage($chatId, $messageId, "❌ Yozilish bekor qilindi.");
-                $this->tg->sendMessage($chatId, "Bosh menyu 👇", $this->mainMenu($userId));
-                break;
-
-            case 'del': // o'z navbatini bekor qilish
-                $this->cancelOwnBooking($cb, (int) $value);
-                break;
-
-            default:
-                $this->tg->answerCallback($cb['id']);
-        }
-    }
-
-    private function chooseTime(array $cb, string $value): void
-    {
-        $chatId    = $cb['message']['chat']['id'];
-        $messageId = $cb['message']['message_id'];
-        $userId    = $cb['from']['id'];
-        [$date, $time] = array_pad(explode(' ', $value, 2), 2, '');
-
-        if (!$this->schedule->isBookable($date, $time)) {
-            $this->tg->answerCallback($cb['id'], "Bu vaqt o'tib ketgan yoki mavjud emas", true);
-            [$msg, $kb] = $this->daysView();
-            $this->tg->editMessage($chatId, $messageId, $msg, $kb);
-            return;
-        }
-        if (in_array($time, $this->db->bookedTimes($date), true)) {
-            $this->tg->answerCallback($cb['id'], "Afsus, bu vaqt hozirgina band bo'ldi", true);
-            [$msg, $kb] = $this->timesView($date);
-            $this->tg->editMessage($chatId, $messageId, $msg, $kb);
-            return;
-        }
-        if (count($this->db->upcomingBookings($userId, $this->nowString())) >= $this->config['max_active_bookings']) {
-            $this->tg->answerCallback(
-                $cb['id'],
-                "Sizda allaqachon {$this->config['max_active_bookings']} ta faol navbat bor. Avval birini bekor qiling.",
-                true
-            );
-            return;
-        }
-
-        $this->tg->answerCallback($cb['id']);
-        $data     = ['date' => $date, 'time' => $time];
-        $services = $this->services();
-
-        if ($services === []) {
-            $this->askPhone($chatId, $messageId, $userId, $data);
-            return;
-        }
-
-        // Xizmat tanlash
-        $this->db->setState($userId, 'service', $data);
-        $rows = [];
-        foreach ($services as $i => $s) {
-            $rows[] = [['text' => "{$s['name']} — " . $this->price($s['price']), 'callback_data' => "svc:{$i}"]];
-        }
-        $rows[] = [['text' => '⬅️ Boshqa vaqt', 'callback_data' => "day:{$date}"]];
-
-        $this->tg->editMessage(
-            $chatId,
-            $messageId,
-            "✅ Tanlandi: <b>{$this->schedule->label($date)}, {$time}</b>\n\n✂️ <b>Xizmat turini tanlang:</b>",
-            ['inline_keyboard' => $rows]
-        );
-    }
-
-    private function chooseService(array $cb, int $index): void
-    {
-        $chatId    = $cb['message']['chat']['id'];
-        $messageId = $cb['message']['message_id'];
-        $userId    = $cb['from']['id'];
-        $state     = $this->db->getState($userId);
-        $service   = $this->services()[$index] ?? null;
-
-        if ($state['step'] !== 'service' || $service === null) {
-            $this->tg->answerCallback($cb['id'], "Bu so'rov eskirgan. Qaytadan boshlang.", true);
-            [$msg, $kb] = $this->daysView();
-            $this->tg->editMessage($chatId, $messageId, $msg, $kb);
-            return;
-        }
-
-        $this->tg->answerCallback($cb['id']);
-        $data = $state['data'];
-        $data['service'] = "{$service['name']} — " . $this->price($service['price']);
-        $this->askPhone($chatId, $messageId, $userId, $data);
-    }
-
-    private function askPhone(int $chatId, ?int $messageId, int $userId, array $data): void
-    {
-        $this->db->setState($userId, 'phone', $data);
-
-        $chosen = "✅ Tanlandi: <b>{$this->schedule->label($data['date'])}, {$data['time']}</b>";
-        if (!empty($data['service'])) {
-            $chosen .= "\n✂️ {$this->e($data['service'])}";
-        }
-        if ($messageId === null) {
-            $this->tg->sendMessage($chatId, $chosen); // oynadan kelgan: o'zgartiradigan xabar yo'q
-        } else {
-            $this->tg->editMessage($chatId, $messageId, $chosen);
-        }
-
-        $text = "📱 Telefon raqamingizni yuboring — sartarosh kerak bo'lsa siz bilan bog'lanadi.\n\n"
-            . "Pastdagi tugmani bosing yoki qo'lda yozing: <code>+998901234567</code>";
-        if ($this->db->lastPhone($userId)) {
-            $text .= "\n\nYoki oldingi raqamingizni tanlang 👇";
-        }
-        $this->tg->sendMessage($chatId, $text, $this->phoneKeyboard($userId));
-    }
-
-    private function confirmBooking(array $cb): void
-    {
-        $chatId    = $cb['message']['chat']['id'];
-        $messageId = $cb['message']['message_id'];
-        $from      = $cb['from'];
-        $userId    = $from['id'];
-        $state     = $this->db->getState($userId);
-
-        if ($state['step'] !== 'confirm') {
-            $this->tg->answerCallback($cb['id'], "Bu so'rov eskirgan. Qaytadan yoziling.", true);
-            $this->tg->editMessage($chatId, $messageId, "⌛ So'rov eskirgan.");
-            return;
-        }
-
-        $d = $state['data'];
-
-        // Tasdiqlaguncha vaqt o'tib ketgan bo'lishi mumkin
-        if (!$this->schedule->isBookable($d['date'], $d['time'])) {
-            $this->db->clearState($userId);
-            $this->tg->answerCallback($cb['id'], "Bu vaqt o'tib ketdi. Boshqa vaqt tanlang.", true);
-            [$msg, $kb] = $this->daysView();
-            $this->tg->editMessage($chatId, $messageId, $msg, $kb);
-            return;
-        }
-
-        // Navbatgacha eslatma vaqtidan kam qolgan bo'lsa, eslatma kerak emas
-        $start    = DateTimeImmutable::createFromFormat('!Y-m-d H:i', "{$d['date']} {$d['time']}");
-        $reminded = $start->getTimestamp() - $this->schedule->now()->getTimestamp() <= $this->reminderMinutes() * 60;
-
-        $name = trim(($from['first_name'] ?? '') . ' ' . ($from['last_name'] ?? ''));
-        $id   = $this->db->addBooking(
-            $userId, $name, $from['username'] ?? null, $d['phone'], $d['note'],
-            $d['service'] ?? null, $d['date'], $d['time'], $reminded
-        );
-
-        if ($id === null) {
-            // Shu orada boshqa kimdir shu vaqtni olib qo'ydi
-            $this->db->clearState($userId);
-            $this->tg->answerCallback($cb['id'], "Afsus, bu vaqt band bo'lib qoldi. Boshqa vaqt tanlang.", true);
-            [$msg, $kb] = $this->timesView($d['date']);
-            $this->tg->editMessage($chatId, $messageId, $msg, $kb);
-            return;
-        }
-
-        $this->db->clearState($userId);
-        $this->tg->answerCallback($cb['id'], "Navbat band qilindi!");
-
-        $text = "🎉 <b>Siz navbatga yozildingiz!</b>\n\n" . $this->bookingSummary($d)
-            . "\n\n📍 {$this->e($this->config['address'])}";
-        if (!$reminded) {
-            $text .= "\n⏰ Navbatdan {$this->reminderMinutes()} daqiqa oldin eslatma yuboraman.";
-        }
-        $text .= "\n\nBekor qilish: «" . self::BTN_MY . "»";
-
-        $this->tg->editMessage($chatId, $messageId, $text);
-        $this->tg->sendMessage($chatId, "Bosh menyu 👇", $this->mainMenu($userId));
-
-        $this->notifyAdmin(
-            "🆕 <b>Yangi navbat #{$id}</b>\n\n"
-            . "👤 {$this->e($name)}" . (isset($from['username']) ? " (@{$from['username']})" : '') . "\n"
-            . $this->bookingSummary($d)
-        );
-    }
-
-    private function cancelOwnBooking(array $cb, int $bookingId): void
-    {
-        $chatId    = $cb['message']['chat']['id'];
-        $messageId = $cb['message']['message_id'];
-        $userId    = $cb['from']['id'];
-
-        $booking = $this->db->cancelBooking($bookingId, $userId);
-
-        if ($booking === null) {
-            $this->tg->answerCallback($cb['id'], "Navbat topilmadi", true);
-        } else {
-            $this->tg->answerCallback($cb['id'], "Navbat bekor qilindi");
-            $this->notifyAdmin(
-                "❌ <b>Mijoz navbatni bekor qildi #{$booking['id']}</b>\n\n"
-                . "👤 {$this->e($booking['name'])}, {$this->e($booking['phone'])}\n"
-                . "🗓 {$this->schedule->label($booking['date'])}, {$booking['time']}"
-            );
-        }
-
-        [$msg, $kb] = $this->myBookingsView($userId);
-        $this->tg->editMessage($chatId, $messageId, $msg, $kb);
-    }
-
-    // =====================================================================
-    //  Inline tugmalar — admin (sartarosh)
-    // =====================================================================
-
-    private function handleAdminCallback(array $cb, string $action, string $value): void
-    {
-        $chatId    = $cb['message']['chat']['id'];
-        $messageId = $cb['message']['message_id'];
-        $show = function (array $view) use ($chatId, $messageId) {
-            [$msg, $kb] = $view;
-            $this->tg->editMessage($chatId, $messageId, $msg, $kb);
-        };
-
-        switch ($action) {
-            case 'adm_days':
-                $this->tg->answerCallback($cb['id']);
-                $show($this->adminDaysView());
-                break;
-
-            case 'adm_day':
-                if (!isset($this->schedule->availableDays()[$value])) {
-                    $this->tg->answerCallback($cb['id'], "Bu kun ro'yxatda yo'q (o'tib ketgan yoki dam olish kuni)", true);
-                    $show($this->adminDaysView());
-                    return;
-                }
-                $this->tg->answerCallback($cb['id']);
-                $show($this->adminDayView($value));
-                break;
-
-            case 'adm_slot': // vaqtni bosish: yopish / ochish / mijozni ko'rish
-                [$date, $time] = array_pad(explode(' ', $value, 2), 2, '');
-                if (!$this->schedule->isBookable($date, $time)) {
-                    $this->tg->answerCallback($cb['id'], "Bu vaqt o'tib ketgan", true);
-                    $show($this->adminDaysView());
-                    return;
-                }
-
-                $row = $this->db->slotsMap($date)[$time] ?? null;
-
-                if ($row === null) {
-                    $ok = $this->db->blockSlot($date, $time);
-                    $this->tg->answerCallback($cb['id'], $ok ? "🔒 {$time} yopildi" : "Hozirgina mijoz yozildi", !$ok);
-                    $show($this->adminDayView($date));
-                } elseif ((int) $row['user_id'] === 0) {
-                    $this->db->unblockSlot($date, $time);
-                    $this->tg->answerCallback($cb['id'], "🔓 {$time} ochildi");
-                    $show($this->adminDayView($date));
-                } else {
-                    $this->tg->answerCallback($cb['id']);
-                    $show($this->bookingDetailView($row));
-                }
-                break;
-
-            case 'adm_close': // butun kunni yopish
-                foreach ($this->schedule->futureSlots($value) as $time) {
-                    if (!in_array($time, $this->db->bookedTimes($value), true)) {
-                        $this->db->blockSlot($value, $time);
-                    }
-                }
-                $this->tg->answerCallback($cb['id'], "🔒 Kun yopildi (yozilgan mijozlar saqlanib qoldi)", true);
-                $show($this->adminDayView($value));
-                break;
-
-            case 'adm_open': // kunni to'liq ochish
-                $this->db->unblockDay($value);
-                $this->tg->answerCallback($cb['id'], "🔓 Kun ochildi");
-                $show($this->adminDayView($value));
-                break;
-
-            case 'adm_del': // mijoz navbatini bekor qilish — avval so'raymiz
-                $b = $this->db->getBooking((int) $value);
-                if ($b === null || (int) $b['user_id'] === 0) {
-                    $this->tg->answerCallback($cb['id'], "Navbat topilmadi", true);
-                    $show($this->adminDaysView());
-                    return;
-                }
-                $this->tg->answerCallback($cb['id']);
-                $this->tg->editMessage(
-                    $chatId,
-                    $messageId,
-                    "❓ <b>{$this->e($b['name'])}</b> ning {$this->schedule->label($b['date'])}, {$b['time']} dagi navbati bekor qilinsinmi?\n\n"
-                    . "Mijozga bu haqda xabar boradi.",
-                    ['inline_keyboard' => [[
-                        ['text' => '✅ Ha, bekor qilinsin', 'callback_data' => "adm_delyes:{$b['id']}"],
-                        ['text' => '⬅️ Yo\'q', 'callback_data' => "adm_day:{$b['date']}"],
-                    ]]]
-                );
-                break;
-
-            case 'adm_delyes':
-                $b = $this->db->getBooking((int) $value);
-                if ($b === null || (int) $b['user_id'] === 0) {
-                    $this->tg->answerCallback($cb['id'], "Navbat topilmadi", true);
-                    $show($this->adminDaysView());
-                    return;
-                }
-                $this->db->deleteBooking((int) $b['id']);
-                $this->tg->sendMessage(
-                    (int) $b['user_id'],
-                    "😔 Kechirasiz, <b>{$this->schedule->label($b['date'])}, {$b['time']}</b> dagi navbatingiz sartarosh tomonidan bekor qilindi.\n\n"
-                    . "Boshqa qulay vaqtga yozilishingiz mumkin: «" . self::BTN_BOOK . "»"
-                );
-                $this->tg->answerCallback($cb['id'], "Navbat bekor qilindi, mijozga xabar yuborildi", true);
-                $show(isset($this->schedule->availableDays()[$b['date']]) ? $this->adminDayView($b['date']) : $this->adminDaysView());
-                break;
-
-            default:
-                $this->tg->answerCallback($cb['id']);
-        }
-    }
-
-    // =====================================================================
-    //  Ko'rinishlar (xabar matni + tugmalar)
-    // =====================================================================
-
-    /** Mijoz uchun: kunlar ro'yxati */
-    private function daysView(): array
-    {
-        $days = $this->schedule->availableDays();
-
-        if ($days === []) {
-            return ["😔 Yaqin kunlarda bo'sh kun yo'q.", null];
-        }
-
-        $buttons = [];
-        foreach ($days as $date => $label) {
-            $free = count(array_diff($this->schedule->futureSlots($date), $this->db->bookedTimes($date)));
-            $buttons[] = ['text' => $free > 0 ? "{$label} ({$free})" : "{$label} — to'la", 'callback_data' => "day:{$date}"];
-        }
-
-        return [
-            "🗓 <b>Kunni tanlang:</b>\n<i>Qavs ichida — bo'sh vaqtlar soni</i>",
-            ['inline_keyboard' => array_chunk($buttons, 2)],
-        ];
-    }
-
-    /** Mijoz uchun: bir kunning vaqtlari — 🟢 bo'sh, 🔴 band */
-    private function timesView(string $date): array
-    {
-        $booked  = $this->db->bookedTimes($date);
-        $buttons = [];
-
-        foreach ($this->schedule->futureSlots($date) as $time) {
-            $buttons[] = in_array($time, $booked, true)
-                ? ['text' => "🔴 {$time}", 'callback_data' => 'busy']
-                : ['text' => "🟢 {$time}", 'callback_data' => "time:{$date} {$time}"];
-        }
-
-        $rows   = array_chunk($buttons, 4);
-        $rows[] = [['text' => '⬅️ Kunlarga qaytish', 'callback_data' => 'days']];
-
-        return [
-            "🗓 <b>{$this->schedule->label($date)}</b>\n\n"
-            . "🟢 — bo'sh, 🔴 — band\nQulay vaqtni tanlang:",
-            ['inline_keyboard' => $rows],
-        ];
-    }
-
-    private function myBookingsView(int $userId): array
-    {
-        $bookings = $this->db->upcomingBookings($userId, $this->nowString());
-
-        if ($bookings === []) {
-            return ["Sizda hozircha navbat yo'q. «" . self::BTN_BOOK . "» tugmasini bosing.", null];
-        }
-
-        $text    = "📋 <b>Sizning navbatlaringiz:</b>\n";
-        $buttons = [];
-        foreach ($bookings as $b) {
-            $text .= "\n🗓 {$this->schedule->label($b['date'])}, <b>{$b['time']}</b>";
-            if ($b['service']) {
-                $text .= "\n   ✂️ {$this->e($b['service'])}";
+            $this->tg->sendMessage($chatId, "Tasdiqlang 👇", $this->mainMenu($userId));
+            if (!isset($in['move'])) {
+                $this->show($chatId, null, $this->cancelView($b));
+                return;
             }
-            if ($b['note']) {
-                $text .= "\n   ✍️ <i>{$this->e($b['note'])}</i>";
+            if ($this->moveProblem($b) !== null || !$this->bookable($date, $time, (int) $b['minutes'], (int) $b['id'])) {
+                $this->startMove($chatId, null, $userId, $b); // sababini aytadi yoki yangi jadval beradi
+                return;
             }
-            $buttons[] = [['text' => "❌ Bekor qilish: " . $this->schedule->label($b['date'], true) . " {$b['time']}", 'callback_data' => "del:{$b['id']}"]];
+            $data = $this->moveData($b, 'client') + ['date' => $date, 'time' => $time];
+            $this->db->setState($userId, 'pick', $data);
+            $this->askMoveConfirm($chatId, null, $userId, $data);
+            return;
         }
 
-        return [$text, ['inline_keyboard' => $buttons]];
-    }
-
-    /** Admin: kunlar ro'yxati, har kunda mijozlar va bo'sh vaqtlar soni */
-    private function adminDaysView(): array
-    {
-        $days = $this->schedule->availableDays();
-        if ($days === []) {
-            return ["Yaqin kunlarda ish kuni yo'q.", null];
+        // Yangi navbat
+        if ($this->limitReached($userId)) {
+            $this->sendLimit($chatId, $userId);
+            return;
         }
-
-        $buttons = [];
-        foreach ($days as $date => $label) {
-            $map     = $this->slotsMapFuture($date);
-            $clients = count(array_filter($map, fn($r) => $r !== null && (int) $r['user_id'] > 0));
-            $free    = count(array_filter($map, fn($r) => $r === null));
-            $buttons[] = ['text' => "{$label} · 👤{$clients} · 🟢{$free}", 'callback_data' => "adm_day:{$date}"];
-        }
-
-        return [
-            "🛠 <b>Jadvalni boshqarish</b>\n\nKunni tanlang:\n👤 — yozilgan mijozlar, 🟢 — bo'sh vaqtlar",
-            ['inline_keyboard' => array_chunk($buttons, 2)],
-        ];
-    }
-
-    /** Admin: bir kunning vaqtlari — bosib yopish/ochish yoki mijozni ko'rish */
-    private function adminDayView(string $date): array
-    {
-        $map     = $this->slotsMapFuture($date);
-        $buttons = [];
-        $clients = '';
-
-        foreach ($map as $time => $row) {
-            if ($row === null) {
-                $buttons[] = ['text' => "🟢 {$time}", 'callback_data' => "adm_slot:{$date} {$time}"];
-            } elseif ((int) $row['user_id'] === 0) {
-                $buttons[] = ['text' => "🔒 {$time}", 'callback_data' => "adm_slot:{$date} {$time}"];
+        $service = is_int($in['svc'] ?? null) ? ($this->config['services'][$in['svc']] ?? null) : null;
+        if ($service === null || !$this->bookable($date, $time, $service['minutes'])) {
+            $text = "Bu vaqt endi bo'sh emas. Jadval yangilandi, qaytadan tanlang 👇";
+            if ($this->windowUrl($userId) !== null) {
+                $this->sendWindowButton($chatId, $userId, $text);
             } else {
-                $buttons[] = ['text' => "👤 {$time}", 'callback_data' => "adm_slot:{$date} {$time}"];
-                $clients  .= "\n<b>{$time}</b> — {$this->e($row['name'])}, {$this->e($row['phone'])}";
+                $this->tg->sendMessage($chatId, $text, $this->mainMenu($userId));
+            }
+            return;
+        }
+        $this->afterPick($chatId, $userId, [
+            'mode' => 'client', 'service' => $service['name'], 'price' => $service['price'],
+            'minutes' => $service['minutes'], 'date' => $date, 'time' => $time,
+        ]);
+    }
+
+    // =====================================================================
+    //  Ko'rinishlar: [matn, tugmalar]
+    // =====================================================================
+
+    /** $messageId berilsa, o'sha xabar yangilanadi, bo'lmasa yangi xabar yuboriladi */
+    private function show(int $chatId, ?int $messageId, array $view): void
+    {
+        [$text, $markup] = $view;
+        if ($messageId === null) {
+            $this->tg->sendMessage($chatId, $text, $markup);
+        } else {
+            $this->tg->editMessage($chatId, $messageId, $text, $markup);
+        }
+    }
+
+    private function servicesView(): array
+    {
+        $rows = [];
+        foreach ($this->config['services'] as $i => $s) {
+            $rows[] = [['text' => "{$s['name']} · {$this->price($s['price'])}", 'callback_data' => "svc:{$i}"]];
+        }
+        return ["✂️ <b>Qaysi xizmat kerak?</b>", ['inline_keyboard' => $rows]];
+    }
+
+    private function daysView(array $data): array
+    {
+        $buttons = [];
+        foreach ($this->openDates() as $date) {
+            $free = count(array_filter($this->startTimes($date, $data['minutes'], $data['id'] ?? 0)));
+            if ($free > 0) {
+                $buttons[] = ['text' => "{$this->schedule->shortLabel($date)} · {$free} ta", 'callback_data' => "day:{$date}"];
             }
         }
+        $rows   = array_chunk($buttons, 2);
+        $rows[] = [['text' => '⬅️ Orqaga', 'callback_data' => match (true) {
+            $data['mode'] !== 'move' => 'svcs',
+            $data['by'] === 'admin'  => "adm_bk:{$data['id']}",
+            default                  => "my:{$data['id']}",
+        }]];
 
+        $head = $data['mode'] === 'move' ? "🔄 Hozirgi vaqt: {$data['old']}" : "✂️ {$this->serviceText($data)}";
+        $text = $buttons === []
+            ? "Yaqin kunlarda bo'sh vaqt qolmagan."
+            : "🗓 <b>Kunni tanlang</b>\nYonida nechta bo'sh vaqt borligi yozilgan.";
+        return ["{$head}\n\n{$text}", ['inline_keyboard' => $rows]];
+    }
+
+    private function timesView(array $data, string $date): array
+    {
+        $buttons = [];
+        foreach ($this->startTimes($date, $data['minutes'], $data['id'] ?? 0) as $time => $free) {
+            $buttons[] = $free
+                ? ['text' => "🟢 {$time}", 'callback_data' => "time:{$date} {$time}"]
+                : ['text' => "🔴 {$time}", 'callback_data' => 'busy'];
+        }
         $rows   = array_chunk($buttons, 4);
-        $rows[] = [
-            ['text' => '🔒 Kunni yopish', 'callback_data' => "adm_close:{$date}"],
-            ['text' => '🔓 Kunni ochish', 'callback_data' => "adm_open:{$date}"],
-        ];
-        $rows[] = [['text' => '⬅️ Kunlar', 'callback_data' => 'adm_days']];
+        $rows[] = [['text' => '⬅️ Kunlar', 'callback_data' => 'days']];
 
         return [
-            "🛠 <b>{$this->schedule->label($date)}</b>\n\n"
-            . "🟢 bo'sh — bossangiz yopiladi\n"
-            . "🔒 yopiq — bossangiz ochiladi\n"
-            . "👤 mijoz — bossangiz ma'lumoti chiqadi\n"
-            . ($clients !== '' ? "\n<b>Mijozlar:</b>{$clients}" : "\nHozircha mijoz yo'q."),
+            "🗓 <b>{$this->schedule->nearLabel($date)}</b>\n✂️ {$this->e($data['service'])}, {$this->duration($data['minutes'])}\n\n"
+            . ($buttons === [] ? "Bu kunda vaqt qolmagan." : "🟢 bo'sh   🔴 band"),
             ['inline_keyboard' => $rows],
         ];
     }
 
-    /** Admin: bitta navbat haqida to'liq ma'lumot */
-    private function bookingDetailView(array $b): array
+    private function sendMyBookings(int $chatId, int $userId): void
     {
-        $text = "👤 <b>{$this->e($b['name'])}</b>" . ($b['username'] ? " (@{$b['username']})" : '') . "\n"
-            . "🗓 {$this->schedule->label($b['date'])}, <b>{$b['time']}</b>\n"
-            . "📱 {$this->e($b['phone'])}\n"
-            . ($b['service'] ? "✂️ {$this->e($b['service'])}\n" : '')
-            . "✍️ " . ($b['note'] ? "<i>{$this->e($b['note'])}</i>" : '—') . "\n\n"
-            . "<i>Yozilgan vaqti: {$b['created_at']}</i>";
-
-        return [$text, ['inline_keyboard' => [
-            [['text' => '❌ Navbatni bekor qilish', 'callback_data' => "adm_del:{$b['id']}"]],
-            [['text' => '⬅️ Orqaga', 'callback_data' => "adm_day:{$b['date']}"]],
-        ]]];
-    }
-
-    /** Admin: bugungi yoki ertangi navbatlar ro'yxati */
-    private function sendAdminList(int $chatId, string $which): void
-    {
-        $date     = $this->schedule->now()->modify($which)->format('Y-m-d');
-        $bookings = $this->db->bookingsByDate($date);
-        $text     = ($which === 'today' ? '📒 Bugun' : '📅 Ertaga') . ", <b>{$this->schedule->label($date)}</b> — "
-            . count($bookings) . " ta mijoz\n";
-
+        $bookings = $this->db->upcoming($userId, $this->nowString());
+        if ($bookings === []) {
+            $this->tg->sendMessage($chatId, "Hozircha navbatingiz yo'q. Olish uchun: «" . self::BTN_BOOK . "»", $this->mainMenu($userId));
+            return;
+        }
+        $this->tg->sendMessage($chatId, "📋 <b>Navbatlaringiz: " . count($bookings) . " ta</b>", $this->mainMenu($userId));
         foreach ($bookings as $b) {
-            $text .= "\n<b>{$b['time']}</b> — {$this->e($b['name'])}" . ($b['username'] ? " (@{$b['username']})" : '')
-                . "\n      📱 {$this->e($b['phone'])}";
-            if ($b['service']) {
-                $text .= "\n      ✂️ {$this->e($b['service'])}";
-            }
-            if ($b['note']) {
-                $text .= "\n      ✍️ <i>{$this->e($b['note'])}</i>";
-            }
+            $this->show($chatId, null, $this->myCard($b));
         }
-
-        $kb = isset($this->schedule->availableDays()[$date])
-            ? ['inline_keyboard' => [[['text' => '🛠 Shu kunni boshqarish', 'callback_data' => "adm_day:{$date}"]]]]
-            : null;
-        $this->tg->sendMessage($chatId, $text, $kb);
     }
 
-    private function infoText(): string
+    /** Mijozning bitta navbati, o'zgartirish va bekor qilish tugmalari bilan */
+    private function myCard(array $b): array
     {
-        $c    = $this->config;
-        $text = "💈 <b>{$this->e($c['shop_name'])}</b>\n\n"
-            . "📍 Manzil: {$this->e($c['address'])}\n"
-            . "📞 Telefon: {$this->e($c['shop_phone'])}\n"
-            . "🕘 Ish vaqti: {$c['work_start']} – {$c['work_end']}\n"
-            . "⏱ Bitta navbat: {$c['slot_minutes']} daqiqa";
-
-        if ($this->services() !== []) {
-            $text .= "\n\n💰 <b>Narxlar:</b>";
-            foreach ($this->services() as $s) {
-                $text .= "\n• {$this->e($s['name'])} — " . $this->price($s['price']);
-            }
+        $text = "🗓 <b>{$this->when($b)}</b>\n✂️ {$this->serviceText($b)}";
+        if ($b['note']) {
+            $text .= "\n✍️ <i>{$this->e($b['note'])}</i>";
         }
-        return $text;
+        $rows = [];
+        if ($this->moveProblem($b) === null) {
+            $left   = $this->config['max_changes'] - (int) $b['changes'];
+            $text  .= "\n\nVaqtini yana {$left} marta o'zgartira olasiz, faqat navbat kunidan oldin.";
+            $rows[] = [['text' => "🔄 Vaqtini o'zgartirish", 'callback_data' => "mv:{$b['id']}"]];
+        } else {
+            $text .= $b['date'] <= $this->schedule->today()
+                ? "\n\nNavbat bugun, vaqtini o'zgartirib bo'lmaydi."
+                : "\n\nVaqtini boshqa o'zgartirib bo'lmaydi.";
+        }
+        $rows[] = [['text' => '❌ Bekor qilish', 'callback_data' => "del:{$b['id']}"]];
+        return [$text, ['inline_keyboard' => $rows]];
     }
 
-    private function bookingSummary(array $d): string
+    private function rulesText(): string
     {
-        return "🗓 Sana: <b>{$this->schedule->label($d['date'])}</b>\n"
-            . "🕒 Vaqt: <b>{$d['time']}</b>\n"
-            . (!empty($d['service']) ? "✂️ Xizmat: <b>{$this->e($d['service'])}</b>\n" : '')
-            . "📱 Telefon: <b>{$this->e($d['phone'])}</b>\n"
-            . "✍️ Izoh: " . (empty($d['note']) ? '—' : "<i>{$this->e($d['note'])}</i>");
+        return "ℹ️ Vaqtini faqat navbat kunidan oldin, {$this->config['max_changes']} martagacha o'zgartirish mumkin. "
+            . "O'sha kuni faqat bekor qila olasiz.";
+    }
+
+    /** Vaqt, xizmat, mijoz va izoh */
+    private function summary(array $d): string
+    {
+        return "🗓 <b>{$this->when($d)}</b>\n"
+            . "✂️ {$this->serviceText($d)}\n"
+            . "👤 {$this->e($d['name'])}" . (!empty($d['username']) ? " (@{$d['username']})" : '')
+            . (!empty($d['phone']) ? "\n📱 {$this->e($d['phone'])}" : '')
+            . (!empty($d['note']) ? "\n✍️ <i>{$this->e($d['note'])}</i>" : '');
+    }
+
+    // =====================================================================
+    //  Bo'sh vaqtlar
+    // =====================================================================
+
+    /** Kun ochiqmi: avval usta belgilagani, bo'lmasa haftalik jadval */
+    private function isOpen(string $date): bool
+    {
+        return in_array($date, $this->schedule->dates(), true)
+            && ($this->db->dayOverride($date) ?? $this->schedule->isWorkday($date));
+    }
+
+    private function openDates(): array
+    {
+        return array_values(array_filter($this->schedule->dates(), fn($d) => $this->isOpen($d)));
+    }
+
+    private function bookable(string $date, string $time, int $minutes, int $exceptId = 0): bool
+    {
+        return $this->isOpen($date)
+            && in_array($time, $this->schedule->cells(), true)
+            && $this->schedule->fits($time, $minutes)
+            && !$this->schedule->isPast($date, $time)
+            && $this->db->isFree($date, $time, $minutes, $exceptId);
+    }
+
+    /** Boshlanish vaqtlari: ['10:00' => true (bo'sh), '10:30' => false (band)] */
+    private function startTimes(string $date, int $minutes, int $exceptId = 0): array
+    {
+        $times = [];
+        foreach ($this->schedule->cells() as $time) {
+            if ($this->schedule->fits($time, $minutes) && !$this->schedule->isPast($date, $time)) {
+                $times[$time] = $this->db->isFree($date, $time, $minutes, $exceptId);
+            }
+        }
+        return $times;
     }
 
     // =====================================================================
@@ -922,83 +907,90 @@ class BookingBot
             [['text' => self::BTN_BOOK]],
             [['text' => self::BTN_MY], ['text' => self::BTN_INFO]],
         ];
-        if ($this->isAdmin($userId)) {
-            $rows[] = [['text' => self::BTN_ADM_TODAY], ['text' => self::BTN_ADM_TOMORROW]];
-            $rows[] = [['text' => self::BTN_ADM_MANAGE]];
-        }
-        return ['keyboard' => $rows, 'resize_keyboard' => true];
+        return [
+            'keyboard'        => $this->isAdmin($userId) ? array_merge($this->adminMenuRows(), $rows) : $rows,
+            'resize_keyboard' => true,
+        ];
     }
 
-    private function phoneKeyboard(int $userId): array
+    private function homeKeyboard(): array
     {
-        $rows = [[['text' => '📱 Raqamni yuborish', 'request_contact' => true]]];
-
-        $last = $this->db->lastPhone($userId);
-        if ($last) {
-            $rows[] = [['text' => $last]]; // bosilsa, raqam matn sifatida keladi
-        }
-        $rows[] = [['text' => self::BTN_CANCEL]];
-
-        return ['keyboard' => $rows, 'resize_keyboard' => true];
+        return ['keyboard' => [[['text' => self::BTN_HOME]]], 'resize_keyboard' => true];
     }
 
-    /** Kunning hali o'tmagan vaqtlari: ['10:00' => null (bo'sh) yoki navbat qatori] */
-    private function slotsMapFuture(string $date): array
+    private function phoneKeyboard(): array
     {
-        $booked = $this->db->slotsMap($date);
-        $map    = [];
-        foreach ($this->schedule->futureSlots($date) as $time) {
-            $map[$time] = $booked[$time] ?? null;
-        }
-        return $map;
+        return [
+            'keyboard'        => [[['text' => '📱 Raqamni yuborish', 'request_contact' => true]], [['text' => self::BTN_HOME]]],
+            'resize_keyboard' => true,
+        ];
     }
 
-    /**
-     * Telefonni bir xil ko'rinishga keltiradi: +998901234567
-     * Noto'g'ri bo'lsa null qaytaradi.
-     */
-    public function normalizePhone(string $raw): ?string
+    private function cleanName(string $text): ?string
+    {
+        $name = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+        $ok   = mb_strlen($name) >= 2 && mb_strlen($name) <= 40 && !str_starts_with($name, '/') && preg_match('/\p{L}{2}/u', $name);
+        return $ok ? $name : null;
+    }
+
+    /** Raqamni bir xil ko'rinishga keltiradi: +998901234567. Noto'g'ri bo'lsa null. */
+    public function normalizePhone(string $raw, bool $fromContact = false): ?string
     {
         $digits = preg_replace('/\D/', '', $raw);
-
-        if (strlen($digits) === 9) {          // 901234567
+        if (strlen($digits) === 9) {
             $digits = '998' . $digits;
         }
         if (preg_match('/^998\d{9}$/', $digits)) {
             return '+' . $digits;
         }
-        if (preg_match('/^\d{10,15}$/', $digits) && str_starts_with(trim($raw), '+')) {
-            return '+' . $digits;               // chet el raqami
+        // Chet el raqami: + bilan yozilgan yoki kontakt orqali kelgan
+        if (preg_match('/^\d{10,15}$/', $digits) && ($fromContact || str_starts_with(trim($raw), '+'))) {
+            return '+' . $digits;
         }
         return null;
     }
 
-    private function services(): array
+    /** 'Bugun, 21-dekabr, 10:00–11:00' */
+    private function when(array $b): string
     {
-        return $this->config['services'] ?? [];
+        return $this->schedule->nearLabel($b['date']) . ', ' . $this->schedule->range($b['time'], (int) $b['minutes']);
     }
 
-    private function reminderMinutes(): int
+    private function serviceText(array $b): string
     {
-        return (int) ($this->config['reminder_minutes'] ?? 60);
+        return $this->e($b['service']) . (isset($b['price']) ? ', ' . $this->price((int) $b['price']) : '');
     }
 
-    /** 50000 → "50 000 so'm" */
+    /** 30000 → "30 000 so'm" */
     private function price(int $amount): string
     {
         return number_format($amount, 0, '', ' ') . " so'm";
     }
 
-    private function notifyAdmin(string $text): void
+    /** 90 → "1 soat 30 daqiqa" */
+    private function duration(int $minutes): string
     {
-        if (!empty($this->config['admin_id'])) {
-            $this->tg->sendMessage((int) $this->config['admin_id'], $text);
-        }
+        $h = intdiv($minutes, 60);
+        $m = $minutes % 60;
+        return trim(($h ? "{$h} soat" : '') . ($m ? " {$m} daqiqa" : ''));
+    }
+
+    /** config'dagi admin_id: bitta yoki vergul bilan bir nechta */
+    private function adminIds(): array
+    {
+        return array_values(array_filter(array_map('intval', explode(',', (string) $this->config['admin_id']))));
     }
 
     private function isAdmin(int $userId): bool
     {
-        return !empty($this->config['admin_id']) && (int) $this->config['admin_id'] === $userId;
+        return in_array($userId, $this->adminIds(), true);
+    }
+
+    private function notifyAdmins(string $text): void
+    {
+        foreach ($this->adminIds() as $id) {
+            $this->tg->sendMessage($id, $text);
+        }
     }
 
     private function nowString(): string
@@ -1006,9 +998,9 @@ class BookingBot
         return $this->schedule->now()->format('Y-m-d H:i');
     }
 
-    /** HTML uchun xavfsiz qilish (XSS'ga o'xshash muammolarning oldini olish) */
-    private function e(string $text): string
+    /** Begona matnni HTML uchun xavfsiz qiladi */
+    private function e(?string $text): string
     {
-        return htmlspecialchars($text, ENT_QUOTES);
+        return htmlspecialchars((string) $text, ENT_NOQUOTES);
     }
 }

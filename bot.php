@@ -1,6 +1,6 @@
 <?php
 /**
- * Sartaroshxona — navbatga yozilish boti (long polling usuli).
+ * Arslonbek Barbershop: navbatga yozilish boti (long polling usuli).
  * Ishga tushirish:  php bot.php
  * To'xtatish:       Ctrl + C
  */
@@ -8,6 +8,8 @@
 require __DIR__ . '/src/Telegram.php';
 require __DIR__ . '/src/Database.php';
 require __DIR__ . '/src/Schedule.php';
+require __DIR__ . '/src/AdminPanel.php';
+require __DIR__ . '/src/Reminders.php';
 require __DIR__ . '/src/BookingBot.php';
 
 $configFile = __DIR__ . '/config.php';
@@ -41,12 +43,8 @@ $tg->request('setMyCommands', ['commands' => [
 
 $offset = 0;
 while (true) {
-    // Vaqti yaqinlashgan mijozlarga eslatma
-    try {
-        $bot->sendReminders();
-    } catch (Throwable $e) {
-        echo "Eslatma xatosi: {$e->getMessage()}\n";
-    }
+    // Eslatmalar, ertalabki ro'yxat va bazaning kunlik nusxasi
+    $bot->tick(__DIR__ . '/data/backup');
 
     // Yangi xabarlarni so'raymiz (20 soniyagacha kutadi)
     $updates = $tg->request('getUpdates', ['offset' => $offset, 'timeout' => 20]);

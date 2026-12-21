@@ -1,8 +1,11 @@
 <?php
 
 /**
- * Ish jadvali: qaysi kunlar ishlaydi, qaysi vaqtlarga yozilish mumkin.
- * Bazaga murojaat qilmaydi — faqat sana va vaqt hisoblari.
+ * Ish jadvali: kunlar, vaqtlar, tushlik va xizmat davomiyligi.
+ * Bazaga murojaat qilmaydi, faqat sana va vaqt hisoblari.
+ *
+ * Kun 30 daqiqalik "katak"larga bo'lingan (slot_minutes).
+ * 1 soatlik xizmat ketma-ket ikkita katakni oladi.
  */
 class Schedule
 {
@@ -10,11 +13,12 @@ class Schedule
         1 => 'Dushanba', 2 => 'Seshanba', 3 => 'Chorshanba', 4 => 'Payshanba',
         5 => 'Juma', 6 => 'Shanba', 7 => 'Yakshanba',
     ];
+    private const MONTHS = [
+        1 => 'yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun',
+        'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr',
+    ];
 
-    /**
-     * @param array $config      config.php dagi sozlamalar
-     * @param ?DateTimeImmutable $fixedNow  Faqat test uchun: "hozirgi vaqt"ni qo'lda berish
-     */
+    /** @param ?DateTimeImmutable $fixedNow Faqat sinov uchun: "hozirgi vaqt"ni qo'lda berish */
     public function __construct(
         private array $config,
         private ?DateTimeImmutable $fixedNow = null,
@@ -26,76 +30,126 @@ class Schedule
         return $this->fixedNow ?? new DateTimeImmutable('now');
     }
 
-    /** Ish kunidagi barcha vaqtlar: ['09:00', '10:00', ...] */
-    public function slots(): array
+    public function today(): string
     {
-        $step  = $this->config['slot_minutes'];
-        $time  = DateTimeImmutable::createFromFormat('!H:i', $this->config['work_start']);
-        $end   = DateTimeImmutable::createFromFormat('!H:i', $this->config['work_end']);
-        $slots = [];
+        return $this->now()->format('Y-m-d');
+    }
 
-        // Xizmat ish vaqti tugashidan oldin yakunlanishi kerak
-        while ($time->modify("+{$step} minutes") <= $end) {
-            $slots[] = $time->format('H:i');
-            $time = $time->modify("+{$step} minutes");
+    public function tomorrow(): string
+    {
+        return $this->now()->modify('+1 day')->format('Y-m-d');
+    }
+
+    /** '12:30' → 750 (yarim tundan o'tgan daqiqalar) */
+    public static function toMinutes(string $time): int
+    {
+        [$h, $m] = explode(':', $time);
+        return (int) $h * 60 + (int) $m;
+    }
+
+    /** 750 → '12:30' */
+    public static function toTime(int $minutes): string
+    {
+        return sprintf('%02d:%02d', intdiv($minutes, 60), $minutes % 60);
+    }
+
+    public function step(): int
+    {
+        return (int) $this->config['slot_minutes'];
+    }
+
+    /** Ish kunidagi barcha kataklar, tushliksiz: ['10:00', '10:30', ...] */
+    public function cells(): array
+    {
+        $step  = $this->step();
+        $end   = self::toMinutes($this->config['work_end']);
+        $from  = self::toMinutes($this->config['break_start'] ?? '00:00');
+        $to    = self::toMinutes($this->config['break_end'] ?? '00:00');
+        $cells = [];
+
+        for ($t = self::toMinutes($this->config['work_start']); $t + $step <= $end; $t += $step) {
+            $inBreak = $t < $to && $t + $step > $from;
+            if (!$inBreak) {
+                $cells[] = self::toTime($t);
+            }
         }
-        return $slots;
+        return $cells;
+    }
+
+    /** Xizmat ish vaqtiga sig'adimi (tushlikka yoki kun oxiridan keyinga o'tib ketmasin) */
+    public function fits(string $time, int $minutes): bool
+    {
+        $cells = $this->cells();
+        $start = self::toMinutes($time);
+        for ($t = $start; $t < $start + $minutes; $t += $this->step()) {
+            if (!in_array(self::toTime($t), $cells, true)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public function start(string $date, string $time): DateTimeImmutable
+    {
+        return DateTimeImmutable::createFromFormat('!Y-m-d H:i', "$date $time");
     }
 
     public function isPast(string $date, string $time): bool
     {
-        $moment = DateTimeImmutable::createFromFormat('!Y-m-d H:i', "$date $time");
-        return $moment <= $this->now();
+        return $this->start($date, $time) <= $this->now();
     }
 
-    /** Shu kunning hali o'tmagan vaqtlari */
-    public function futureSlots(string $date): array
+    /** Navbatgacha necha daqiqa qoldi */
+    public function minutesUntil(string $date, string $time): int
     {
-        return array_values(array_filter(
-            $this->slots(),
-            fn(string $time) => !$this->isPast($date, $time)
-        ));
+        return intdiv($this->start($date, $time)->getTimestamp() - $this->now()->getTimestamp(), 60);
     }
 
-    /** Yozilish mumkin bo'lgan kunlar: ['2026-12-14' => 'Du, 14.12', ...] */
-    public function availableDays(): array
+    /** Bugundan boshlab ko'rsatiladigan sanalar (dam olish kunlari bilan birga) */
+    public function dates(): array
     {
-        $today = $this->now()->setTime(0, 0);
-        $days  = [];
-
+        $dates = [];
         for ($i = 0; $i < $this->config['days_ahead']; $i++) {
-            $day = $today->modify("+{$i} day");
-
-            if (in_array((int) $day->format('N'), $this->config['days_off'], true)) {
-                continue; // dam olish kuni
-            }
-
-            $date = $day->format('Y-m-d');
-            if ($this->futureSlots($date) === []) {
-                continue; // bugungi ish vaqti tugagan
-            }
-
-            $days[$date] = $this->label($date, true);
+            $dates[] = $this->now()->modify("+{$i} day")->format('Y-m-d');
         }
-        return $days;
+        return $dates;
     }
 
-    /** Shu kun va vaqtga yozilish mumkinmi (jadval bo'yicha, bandligini hisobga olmasdan) */
-    public function isBookable(string $date, string $time): bool
+    /** Haftalik jadval bo'yicha ish kunimi (yakshanba emasmi) */
+    public function isWorkday(string $date): bool
     {
-        return isset($this->availableDays()[$date])
-            && in_array($time, $this->slots(), true)
-            && !$this->isPast($date, $time);
+        $day = (int) $this->start($date, '00:00')->format('N');
+        return !in_array($day, $this->config['days_off'], true);
     }
 
-    /** '2026-12-14' → 'Dushanba, 14.12.2026' yoki qisqa: 'Du, 14.12' */
-    public function label(string $date, bool $short = false): string
+    /** '2026-12-14' → 'Dushanba, 14-dekabr' */
+    public function label(string $date): string
     {
-        $day  = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
-        $name = self::WEEKDAYS[(int) $day->format('N')];
+        $day = $this->start($date, '00:00');
+        return self::WEEKDAYS[(int) $day->format('N')] . ', ' . $day->format('j') . '-' . self::MONTHS[(int) $day->format('n')];
+    }
 
-        return $short
-            ? mb_substr($name, 0, 2) . ', ' . $day->format('d.m')
-            : $name . ', ' . $day->format('d.m.Y');
+    /** 'Bugun, 14-dekabr', 'Ertaga, 15-dekabr' yoki 'Chorshanba, 16-dekabr' */
+    public function nearLabel(string $date): string
+    {
+        $rest = substr($this->label($date), strpos($this->label($date), ',') ?: 0);
+        return match ($date) {
+            $this->today()    => 'Bugun' . $rest,
+            $this->tomorrow() => 'Ertaga' . $rest,
+            default           => $this->label($date),
+        };
+    }
+
+    /** Tugmalar uchun qisqa: 'Du, 14.12' */
+    public function shortLabel(string $date): string
+    {
+        $day = $this->start($date, '00:00');
+        return mb_substr(self::WEEKDAYS[(int) $day->format('N')], 0, 2) . ', ' . $day->format('d.m');
+    }
+
+    /** '10:00–11:00' */
+    public function range(string $time, int $minutes): string
+    {
+        return $time . '–' . self::toTime(self::toMinutes($time) + $minutes);
     }
 }

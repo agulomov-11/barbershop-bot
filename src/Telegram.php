@@ -38,13 +38,13 @@ class Telegram
         return $result;
     }
 
-    public function sendMessage(int $chatId, string $text, ?array $markup = null): void
+    public function sendMessage(int $chatId, string $text, ?array $markup = null): array
     {
         $params = ['chat_id' => $chatId, 'text' => $text, 'parse_mode' => 'HTML'];
         if ($markup !== null) {
             $params['reply_markup'] = $markup;
         }
-        $this->request('sendMessage', $params);
+        return $this->request('sendMessage', $params);
     }
 
     /** Mavjud xabarni o'zgartiradi (inline tugmalar bosilganda) */

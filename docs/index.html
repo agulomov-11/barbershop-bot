@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Navbatga yozilish</title>
+<title>Arslonbek Barbershop</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root {
@@ -14,7 +14,7 @@
 }
 :root[data-theme="dark"] {
   --bg: #10161f; --card: #1a2330; --ink: #eaf0f8; --muted: #9aa8bc; --line: #2d394a;
-  --navy: #8fb4f2; --on-navy: #0f1b30; --tint: #22324b; --red: #e4606a; --stripe: #dfe7f2;
+  --navy: #8fb4f2; --on-navy: #0f1b30; --tint: #22324b; --red: #ee7a83; --stripe: #dfe7f2;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -22,8 +22,9 @@
 body {
   margin: 0; background: var(--bg); color: var(--ink);
   font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  padding-bottom: calc(132px + env(safe-area-inset-bottom));
+  -webkit-text-size-adjust: 100%;
 }
+body.with-bar { padding-bottom: calc(128px + env(safe-area-inset-bottom)); }
 button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 button:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
 
@@ -31,25 +32,29 @@ button:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
 .pole {
   height: 10px;
   background: repeating-linear-gradient(-55deg,
-    var(--red) 0 12px, var(--stripe) 12px 24px, #21427a 24px 36px, var(--stripe) 36px 48px);
+    #c5303b 0 12px, var(--stripe) 12px 24px, #21427a 24px 36px, var(--stripe) 36px 48px);
 }
-main { max-width: 560px; margin: 0 auto; padding: 20px 16px 0; }
+main { max-width: 560px; margin: 0 auto; padding: 20px 16px 28px; }
 h1 { margin: 0; font-size: 25px; line-height: 1.2; letter-spacing: -.02em; text-wrap: balance; overflow-wrap: anywhere; }
 .sub { margin: 4px 0 0; color: var(--muted); font-size: 15px; }
-h2 { margin: 28px 0 10px; font-size: 18px; letter-spacing: -.01em; }
+h2 { margin: 26px 0 10px; font-size: 18px; letter-spacing: -.01em; }
 h3 { margin: 16px 0 8px; font-size: 14px; font-weight: 500; color: var(--muted); }
 
-.services { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; margin-top: 18px; border-bottom: 1px solid var(--line); }
+.tab { min-height: 46px; padding: 0 6px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); }
+.tab[aria-selected="true"] { color: var(--ink); font-weight: 600; border-color: var(--red); }
+
+.services, .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
 .service {
-  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px;
-  padding: 10px 14px; border: 0; background: none; text-align: left;
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px;
+  padding: 9px 14px; border: 0; background: none; text-align: left;
 }
 .service + .service { border-top: 1px solid var(--line); }
-.service .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.service .price { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.service .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.service small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.service .price { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dot { flex: none; width: 20px; height: 20px; border: 2px solid var(--muted); border-radius: 50%; }
 .service[aria-pressed="true"] { background: var(--tint); font-weight: 600; }
-.service[aria-pressed="true"] .price { color: var(--ink); }
 .service[aria-pressed="true"] .dot { border: 6px solid var(--navy); }
 
 .days { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 3px 16px 6px; scrollbar-width: none; }
@@ -71,37 +76,63 @@ h3 { margin: 16px 0 8px; font-size: 14px; font-weight: 500; color: var(--muted);
 .day:disabled, .time:disabled { background: none; border-style: dashed; color: var(--muted); cursor: default; }
 .time:disabled { text-decoration: line-through; }
 .day:disabled b { font-weight: 400; }
+.lunch { display: flex; align-items: center; gap: 12px; margin: 18px 0 0; font-size: 14px; color: var(--muted); }
+.lunch::before, .lunch::after { content: ""; flex: 1; border-top: 1px dashed var(--line); }
+
+.card { padding: 14px; margin-top: 14px; }
+.card b { font-size: 18px; }
+.card p { margin: 2px 0 0; }
+.card .note { margin-top: 8px; color: var(--muted); font-size: 14px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.actions button { flex: 1 1 auto; min-height: 46px; padding: 0 12px; white-space: nowrap; border-radius: 10px; border: 1px solid var(--line); background: none; font-weight: 600; }
+.actions .move { background: var(--navy); border-color: var(--navy); color: var(--on-navy); }
+.actions .cancel { color: var(--red); }
+.moving { background: var(--tint); }
+.link { min-height: 44px; padding: 0; border: 0; background: none; color: var(--navy); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
 .bar {
   position: fixed; inset: auto 0 0; background: var(--card); border-top: 1px solid var(--line);
   padding: 12px 16px calc(14px + env(safe-area-inset-bottom));
 }
 .bar > div { max-width: 528px; margin: 0 auto; }
-.bar p { margin: 0 0 10px; font-size: 15px; min-height: 21px; }
+.bar p { margin: 0 0 10px; font-size: 15px; min-height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .go { width: 100%; min-height: 50px; border: 0; border-radius: 12px; background: var(--navy); color: var(--on-navy); font-weight: 600; }
 .go:disabled { background: var(--line); color: var(--muted); cursor: default; }
-.empty { padding: 48px 0; }
+@media (max-width: 340px) { .times { grid-template-columns: repeat(3, 1fr); } }
 </style>
 </head>
 <body>
 <div class="pole"></div>
 
-<main id="app" hidden>
-  <h1 id="shop"></h1>
-  <p class="sub" id="hours"></p>
-  <section id="serviceBox">
-    <h2>Xizmat</h2>
-    <div class="services" id="services"></div>
-  </section>
-  <h2>Kun</h2>
-  <div class="days" id="days"></div>
-  <h2 id="timeTitle">Vaqt</h2>
-  <div id="times"></div>
-</main>
+<main>
+  <h1 id="title"></h1>
+  <p class="sub" id="sub"></p>
 
-<main id="empty" class="empty" hidden>
-  <h1 id="emptyTitle"></h1>
-  <p class="sub" id="emptyText"></p>
+  <div class="tabs" id="tabs" role="tablist" hidden>
+    <button class="tab" id="tabNew" role="tab" type="button">Yozilish</button>
+    <button class="tab" id="tabMine" role="tab" type="button"></button>
+  </div>
+
+  <div id="booking" hidden>
+    <div class="card moving" id="movingBox" hidden>
+      <p>Hozirgi vaqt</p>
+      <b id="movingOld"></b>
+      <p id="movingService"></p>
+      <button class="link" id="stopMove" type="button">O'zgartirmayman</button>
+    </div>
+    <section id="serviceBox">
+      <h2>Xizmat</h2>
+      <div class="services" id="services"></div>
+    </section>
+    <section id="whenBox">
+      <h2>Kun</h2>
+      <div class="days" id="days"></div>
+      <h2 id="timeTitle"></h2>
+      <div id="times"></div>
+    </section>
+  </div>
+
+  <div id="mine" hidden></div>
 </main>
 
 <footer class="bar" id="bar" hidden>
@@ -116,6 +147,7 @@ h3 { margin: 16px 0 8px; font-size: 14px; font-weight: 500; color: var(--muted);
 const tg = window.Telegram && window.Telegram.WebApp;
 const $ = id => document.getElementById(id);
 const WEEK = ['Yak', 'Dush', 'Sesh', 'Chor', 'Pay', 'Jum', 'Shan'];
+const WEEK_FULL = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
 const MONTHS = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
 
 function applyTheme() {
@@ -124,15 +156,16 @@ function applyTheme() {
 applyTheme();
 if (tg) { tg.ready(); tg.expand(); tg.onEvent('themeChanged', applyTheme); }
 
-// Bot jadvalni manzildagi "d" parametrida beradi. Mijozlar haqida ma'lumot yo'q, faqat bo'sh/band.
-//   n: nomi, h: ish vaqti, m: daqiqa, s: [[xizmat, narx]], t: [vaqtlar],
-//   d: {sana: "10-..."}  (1 bo'sh, 0 band, - o'tib ketgan)
+// Jadvalni bot manzildagi "d" parametrida beradi. Boshqa mijozlardan faqat band vaqt ko'rinadi.
+//   n: nomi, h: ish vaqti, l: [tushlik boshi, oxiri], p: jadval qadami (daqiqa)
+//   s: [[xizmat, narx, daqiqa]], t: [vaqtlar], d: {sana: "10-..."} (1 bo'sh, 0 band, - o'tgan)
+//   b: o'z navbatlari [[id, sana, vaqt, xizmat, daqiqa, necha marta o'zgartira oladi]]
 function readData() {
   try {
     const raw = new URLSearchParams(location.search).get('d').replace(/-/g, '+').replace(/_/g, '/');
     const bytes = Uint8Array.from(atob(raw), c => c.charCodeAt(0));
     const data = JSON.parse(new TextDecoder().decode(bytes));
-    return Array.isArray(data.t) && Array.isArray(data.s) && data.d ? data : null;
+    return [data.t, data.s, data.b, data.l].every(Array.isArray) && data.d ? data : null;
   } catch (e) { return null; }
 }
 
@@ -143,33 +176,66 @@ function el(tag, cls, text) {
   if (tag === 'button') node.type = 'button';
   return node;
 }
-const price = n => String(n).replace(/\B(?=(\d{3})+$)/g, ' ') + " so'm";
+const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const toTime = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+const range = (t, min) => t + '–' + toTime(toMin(t) + min);
+const price = n => String(n).replace(/\B(?=(\d{3})+$)/g, ' ') + " so'm";
+const duration = m => [m >= 60 ? Math.floor(m / 60) + ' soat' : '', m % 60 ? m % 60 + ' daqiqa' : ''].filter(Boolean).join(' ');
 const parseDay = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
 const longDay = iso => { const d = parseDay(iso); return d.getDate() + '-' + MONTHS[d.getMonth()]; };
 const tick = () => { if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged(); };
 
-function showEmpty(title, text) {
-  $('emptyTitle').textContent = title;
-  $('emptyText').textContent = text;
-  $('empty').hidden = false;
-}
-
 const data = readData();
 const pick = { svc: null, date: null, time: null };
+let tab = 'new';
+let moving = null; // vaqti o'zgartirilayotgan navbat
 
-function render() {
-  $('services').replaceChildren(...data.s.map(([name, cost], i) => {
-    const b = el('button', 'service');
-    b.append(el('span', 'dot'), el('span', 'name', name), el('span', 'price', price(cost)));
+const minutes = () => moving ? moving.min : pick.svc === null ? null : data.s[pick.svc][2];
+
+// Boshlanish vaqtlari: xizmat davomida hamma yarim soat bo'sh bo'lishi kerak
+function starts(iso) {
+  const mask = data.d[iso], need = minutes() / data.p, out = [];
+  const mine = i => moving && moving.date === iso
+    && toMin(data.t[i]) >= toMin(moving.time) && toMin(data.t[i]) < toMin(moving.time) + moving.min;
+  data.t.forEach((t, i) => {
+    if (mask[i] === '-') return;
+    let free = true;
+    for (let j = 0; j < need; j++) {
+      if (!data.t[i + j] || toMin(data.t[i + j]) !== toMin(t) + j * data.p) return; // tushlik yoki kun oxiri
+      if (mask[i + j] !== '1' && !mine(i + j)) free = false;
+    }
+    if (moving && moving.date === iso && moving.time === t) free = false; // hozirgi vaqtning o'zi
+    out.push([t, free]);
+  });
+  return out;
+}
+const hasFree = iso => starts(iso).some(([, free]) => free);
+
+// Xizmat o'zgarsa, tanlangan vaqt endi sig'masligi mumkin
+function fixPick() {
+  if (minutes() === null) return;
+  if (!pick.date || !hasFree(pick.date)) {
+    pick.date = Object.keys(data.d).find(hasFree) || null;
+    pick.time = null;
+  }
+  if (pick.time && !starts(pick.date).some(([t, free]) => t === pick.time && free)) pick.time = null;
+}
+
+function renderServices() {
+  $('services').replaceChildren(...data.s.map(([name, cost, min], i) => {
+    const b = el('button', 'service'), what = el('span', 'what', name);
+    what.append(el('small', '', duration(min)));
+    b.append(el('span', 'dot'), what, el('span', 'price', price(cost)));
     b.setAttribute('aria-pressed', pick.svc === i);
     b.onclick = () => { pick.svc = i; tick(); render(); };
     return b;
   }));
+}
 
+function renderDays() {
   const scroll = $('days').scrollLeft;
   $('days').replaceChildren(...Object.keys(data.d).map(iso => {
-    const day = parseDay(iso), full = !data.d[iso].includes('1');
-    const b = el('button', 'day');
+    const day = parseDay(iso), full = !hasFree(iso), b = el('button', 'day');
     b.append(el('span', '', WEEK[day.getDay()]), el('b', '', day.getDate()), el('span', '', full ? "to'la" : MONTHS[day.getMonth()].slice(0, 3)));
     b.disabled = full;
     b.setAttribute('aria-label', longDay(iso) + (full ? ", to'la" : ''));
@@ -178,57 +244,118 @@ function render() {
     return b;
   }));
   $('days').scrollLeft = scroll;
+}
 
-  const groups = [['Ertalab', 0, 12], ['Kunduzi', 12, 17], ['Kechqurun', 17, 24]];
-  const mask = data.d[pick.date] || '';
-  $('timeTitle').textContent = pick.date ? 'Vaqt, ' + longDay(pick.date) : 'Vaqt';
-  $('times').replaceChildren(...groups.flatMap(([label, from, to]) => {
-    const slots = data.t.map((t, i) => [t, mask[i]])
-      .filter(([t, s]) => (s === '0' || s === '1') && parseInt(t, 10) >= from && parseInt(t, 10) < to);
-    if (!slots.length) return [];
+function renderTimes() {
+  if (!pick.date) {
+    $('timeTitle').textContent = "Bo'sh vaqt qolmagan";
+    $('times').replaceChildren(el('p', 'sub', "Yaqin kunlar to'la. Keyinroq qayta urinib ko'ring."));
+    return;
+  }
+  $('timeTitle').textContent = 'Vaqt, ' + longDay(pick.date);
+  const all = starts(pick.date), lunch = toMin(data.l[0]);
+  const groups = [['Tushlikkacha', 0, lunch], ['Tushlikdan keyin', lunch, 17 * 60], ['Kechqurun', 17 * 60, 24 * 60]];
+  const nodes = [];
+  groups.forEach(([label, from, to], g) => {
+    const slots = all.filter(([t]) => toMin(t) >= from && toMin(t) < to);
+    if (!slots.length) return;
     const grid = el('div', 'times');
-    grid.append(...slots.map(([t, s]) => {
+    grid.append(...slots.map(([t, free]) => {
       const b = el('button', 'time', t);
-      b.disabled = s === '0';
-      if (b.disabled) b.setAttribute('aria-label', t + ', band');
+      b.disabled = !free;
+      if (!free) b.setAttribute('aria-label', t + ', band');
       b.setAttribute('aria-pressed', pick.time === t);
       b.onclick = () => { pick.time = t; tick(); render(); };
       return b;
     }));
-    return [el('h3', '', label), grid];
-  }));
-
-  const needService = data.s.length > 0 && pick.svc === null;
-  const ready = !needService && pick.date && pick.time;
-  $('go').disabled = !ready;
-  $('summary').textContent = needService ? 'Xizmatni tanlang'
-    : !pick.time ? 'Vaqtni tanlang'
-    : longDay(pick.date) + ', ' + pick.time + (data.s.length ? ' · ' + data.s[pick.svc][0] : '');
+    nodes.push(el('h3', '', label), grid);
+    if (g === 0) nodes.push(el('p', 'lunch', 'Tushlik ' + data.l.join('–')));
+  });
+  $('times').replaceChildren(...nodes);
 }
 
-$('go').onclick = () => {
-  if (!tg || !tg.initDataUnsafe || !tg.platform || tg.platform === 'unknown') {
-    $('summary').textContent = 'Yozilish uchun oynani Telegram botdan oching';
+function renderMine() {
+  $('mine').replaceChildren(...data.b.map(([id, date, time, service, min, left]) => {
+    const card = el('div', 'card'), actions = el('div', 'actions');
+    card.append(
+      el('b', '', longDay(date) + ', ' + range(time, min)),
+      el('p', '', WEEK_FULL[parseDay(date).getDay()] + ', ' + service),
+      el('p', 'note', left > 0
+        ? `Vaqtini yana ${left} marta o'zgartira olasiz, faqat navbat kunidan oldin.`
+        : "Vaqtini o'zgartirib bo'lmaydi, faqat bekor qilish mumkin.")
+    );
+    if (left > 0) {
+      const move = el('button', 'move', "Vaqtini o'zgartirish");
+      move.onclick = () => {
+        moving = { id, date, time, min, service };
+        pick.date = hasFree(date) ? date : null;
+        pick.time = null;
+        tick(); render(); window.scrollTo(0, 0);
+      };
+      actions.append(move);
+    }
+    const cancel = el('button', 'cancel', 'Bekor qilish');
+    cancel.onclick = () => send({ cancel: id }); // bot tasdiqlashni so'raydi
+    actions.append(cancel);
+    card.append(actions);
+    return card;
+  }));
+}
+
+function render() {
+  const booking = tab === 'new' || moving !== null;
+  $('title').textContent = moving ? "Vaqtni o'zgartirish" : data.n;
+  $('sub').textContent = moving ? 'Yangi kun va vaqtni tanlang' : 'Ish vaqti ' + data.h;
+  $('tabs').hidden = moving !== null || !data.b.length;
+  $('tabNew').setAttribute('aria-selected', tab === 'new');
+  $('tabMine').setAttribute('aria-selected', tab === 'mine');
+  $('tabMine').textContent = `Navbatlarim (${data.b.length})`;
+  $('booking').hidden = $('bar').hidden = !booking;
+  $('mine').hidden = booking;
+  document.body.classList.toggle('with-bar', booking);
+  if (!booking) { renderMine(); return; }
+
+  $('movingBox').hidden = !moving;
+  $('serviceBox').hidden = moving !== null;
+  if (moving) {
+    $('movingOld').textContent = longDay(moving.date) + ', ' + range(moving.time, moving.min);
+    $('movingService').textContent = moving.service;
+  } else {
+    renderServices();
+  }
+
+  // Kun va vaqt xizmat davomiyligiga bog'liq, shuning uchun avval xizmat tanlanadi
+  const min = minutes();
+  $('whenBox').hidden = min === null;
+  if (min !== null) { fixPick(); renderDays(); renderTimes(); }
+
+  $('go').disabled = min === null || !pick.time;
+  $('summary').textContent = min === null ? 'Xizmatni tanlang'
+    : !pick.time ? 'Vaqtni tanlang'
+    : longDay(pick.date) + ', ' + range(pick.time, min) + (moving ? '' : ', ' + data.s[pick.svc][0]);
+}
+
+function send(payload) {
+  if (!tg || !tg.platform || tg.platform === 'unknown') {
+    $('bar').hidden = false;
+    $('summary').textContent = 'Bu oynani Telegram botdan oching';
     return;
   }
-  // Bot vaqtni qayta tekshiradi, keyin telefon raqamni so'raydi
-  tg.sendData(JSON.stringify({ date: pick.date, time: pick.time, svc: pick.svc }));
-};
+  tg.sendData(JSON.stringify(payload)); // bot hammasini qayta tekshiradi
+}
 
 if (!data) {
-  showEmpty('Oynani botdan oching', "Botda «Navbatga yozilish» tugmasini bosing, jadval shu yerda chiqadi.");
+  $('title').textContent = 'Oynani botdan oching';
+  $('sub').textContent = 'Botda «Navbatga yozilish» tugmasini bosing, jadval shu yerda chiqadi.';
 } else {
-  $('shop').textContent = data.n || '';
-  $('hours').textContent = `Ish vaqti ${data.h}, bitta navbat ${data.m} daqiqa`;
-  pick.date = Object.keys(data.d).find(iso => data.d[iso].includes('1')) || null;
-  if (!pick.date) {
-    showEmpty("Bo'sh vaqt qolmagan", "Yaqin kunlar to'la. Keyinroq qayta urinib ko'ring.");
-  } else {
-    $('serviceBox').hidden = data.s.length === 0;
-    if (data.s.length === 1) pick.svc = 0;
-    render();
-    $('app').hidden = $('bar').hidden = false;
-  }
+  document.title = data.n;
+  $('tabNew').onclick = () => { tab = 'new'; tick(); render(); };
+  $('tabMine').onclick = () => { tab = 'mine'; tick(); render(); };
+  $('stopMove').onclick = () => { moving = null; pick.date = pick.time = null; tab = 'mine'; tick(); render(); };
+  $('go').onclick = () => send(moving
+    ? { move: moving.id, date: pick.date, time: pick.time }
+    : { svc: pick.svc, date: pick.date, time: pick.time });
+  render();
 }
 </script>
 </body>
