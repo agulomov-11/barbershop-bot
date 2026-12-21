@@ -97,6 +97,7 @@ h3 { margin: 16px 0 8px; font-size: 14px; font-weight: 500; color: var(--muted);
 .bar > div { max-width: 528px; margin: 0 auto; }
 .bar p { margin: 0 0 10px; font-size: 15px; min-height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .go { width: 100%; min-height: 50px; border: 0; border-radius: 12px; background: var(--navy); color: var(--on-navy); font-weight: 600; }
+.back { margin-top: 20px; }
 .go:disabled { background: var(--line); color: var(--muted); cursor: default; }
 @media (max-width: 340px) { .times { grid-template-columns: repeat(3, 1fr); } }
 </style>
@@ -107,6 +108,7 @@ h3 { margin: 16px 0 8px; font-size: 14px; font-weight: 500; color: var(--muted);
 <main>
   <h1 id="title"></h1>
   <p class="sub" id="sub"></p>
+  <button class="go back" id="back" type="button" hidden>Botga qaytish</button>
 
   <div class="tabs" id="tabs" role="tablist" hidden>
     <button class="tab" id="tabNew" role="tab" type="button">Yozilish</button>
@@ -344,9 +346,16 @@ function send(payload) {
   tg.sendData(JSON.stringify(payload)); // bot hammasini qayta tekshiradi
 }
 
-if (!data) {
-  $('title').textContent = 'Oynani botdan oching';
-  $('sub').textContent = 'Botda «Navbatga yozilish» tugmasini bosing, jadval shu yerda chiqadi.';
+// Tugma ichidagi jadval kecha yoki undan oldin yuborilgan bo'lsa, u endi noto'g'ri
+const now = new Date();
+const today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+const stale = data !== null && Object.keys(data.d).some(iso => iso < today);
+
+if (!data || stale) {
+  $('title').textContent = 'Jadval eskirgan';
+  $('sub').textContent = 'Botga qayting va «Navbatga yozilish» tugmasini bosing. Yangi jadval ochiladi.';
+  $('back').hidden = !tg || !tg.platform || tg.platform === 'unknown';
+  $('back').onclick = () => tg.close();
 } else {
   document.title = data.n;
   $('tabNew').onclick = () => { tab = 'new'; tick(); render(); };
