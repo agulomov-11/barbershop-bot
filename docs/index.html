@@ -316,6 +316,7 @@ let filling = false; // ism va telefon formasi ochiq
 let asking = 0;     // bekor qilish tasdig'i so'ralayotgan navbat
 let opened = 0;     // usta ro'yxatida amallari ochilgan navbat
 let workDay = null; // ish jadvalida tanlangan kun
+let listDay = null; // ustaning navbatlar ro'yxatida tanlangan kun
 let closing = false; // mijozli kunni qanday yopish so'ralyapti
 let calls = null;   // yopilgan kunning qo'ng'iroq ro'yxati
 let queue = Promise.resolve(), waiting = 0; // vaqtni yopish/ochish ketma-ket yuboriladi
@@ -415,14 +416,32 @@ function notice(text, bad) {
   $('notice').classList.toggle('bad', !!bad);
 }
 
-// Usta uchun: hamma navbat, kun va vaqt tartibida
+// Usta uchun: kunlar qatori, tanlangan kunning navbatlari vaqt tartibida.
+// Hamma kun bitta ro'yxatda bo'lsa, 7 kunlik navbat juda uzun bo'lib ketadi.
 function renderAll() {
-  if (!data.all.length) { $('mine').replaceChildren(el('p', 'empty', "Hozircha navbat yo'q")); return; }
-  const nodes = [], days = [...new Set(data.all.map(b => b.date))];
-  days.forEach(iso => {
-    const rows = data.all.filter(b => b.date === iso), card = el('div', 'card list');
-    const day = iso === data.today ? 'Bugun' : WEEK_FULL[parseDay(iso).getDay()];
-    nodes.push(el('h2', '', `${day}, ${longDay(iso)}: ${rows.length} ta`));
+  const work = data.w || {};
+  const days = [...new Set([...Object.keys(work), ...data.all.map(b => b.date)])].sort();
+  if (!days.length) { $('mine').replaceChildren(el('p', 'empty', "Hozircha navbat yo'q")); return; }
+  if (!days.includes(listDay)) listDay = days.includes(data.today) ? data.today : days[0];
+
+  const old = $('mine').querySelector('.days'), scroll = old ? old.scrollLeft : 0;
+  const strip = el('div', 'days');
+  strip.append(...days.map(iso => {
+    const d = parseDay(iso), n = data.all.filter(b => b.date === iso).length, shut = work[iso] && !work[iso].open;
+    const b = el('button', shut ? 'day closed' : 'day');
+    b.append(el('span', '', WEEK[d.getDay()]), el('b', '', d.getDate()), el('span', '', n ? n + ' ta' : shut ? 'yopiq' : "yo'q"));
+    b.setAttribute('aria-pressed', iso === listDay);
+    b.setAttribute('aria-label', `${longDay(iso)}, ${n} ta navbat${shut ? ', yopiq' : ''}`);
+    b.onclick = () => { listDay = iso; opened = 0; asking = 0; notice(); tick(); render(); };
+    return b;
+  }));
+
+  const rows = data.all.filter(b => b.date === listDay);
+  const name = listDay === data.today ? 'Bugun' : WEEK_FULL[parseDay(listDay).getDay()];
+  const nodes = [strip, el('h2', '', `${name}, ${longDay(listDay)}: ${rows.length} ta`)];
+  if (!rows.length) nodes.push(el('p', 'empty', work[listDay] && !work[listDay].open ? 'Bu kun yopiq' : "Bu kunga hali hech kim yozilmagan"));
+  else {
+    const card = el('div', 'card list');
     rows.forEach(b => {
       const row = el('div', b.past ? 'row past' : 'row'), info = el('div');
       info.append(el('p', '', b.name + (b.coming ? ' 👍' : '')), el('small', '', b.service + ', ' + duration(b.minutes)));
@@ -444,8 +463,12 @@ function renderAll() {
       if (opened === b.id && !b.past) card.append(adminActions(b));
     });
     nodes.push(card);
-  });
+  }
   $('mine').replaceChildren(...nodes);
+  strip.scrollLeft = scroll;
+  // Tanlangan kun ko'rinmay qolsa (masalan, ish jadvalidan o'tilganda), uni ko'rinadigan joyga suramiz
+  const sel = strip.querySelector('[aria-pressed="true"]').getBoundingClientRect(), box = strip.getBoundingClientRect();
+  if (sel.left < box.left || sel.right > box.right) strip.scrollLeft += sel.left - box.left - 16;
 }
 
 function adminActions(b) {
@@ -551,7 +574,7 @@ function renderWork() {
       ? () => {
         const m = toMin(time), hit = clients.find(x => toMin(x.time) < m + data.p && toMin(x.time) + x.minutes > m);
         if (!hit) return;
-        opened = hit.id; asking = 0; tab = 'mine'; notice(); tick(); render();
+        opened = hit.id; asking = 0; tab = 'mine'; listDay = workDay; notice(); tick(); render();
         $('b' + hit.id).scrollIntoView({ block: 'center' });
       }
       : () => setSlot(workDay, i, c !== 'x');
@@ -717,6 +740,7 @@ async function act(payload, done, next = 'mine') {
   }
   data = got; data.today = today;
   if (got.ok) {
+    if ((moving !== null || tab === 'new') && pick.date) listDay = pick.date; // yangi yoki ko'chirilgan navbat kuni ochilsin
     filling = false; moving = null; asking = opened = 0; closing = false; tab = next; pick.time = null;
     if (got.calls && got.calls.length) calls = got.calls;
     notice(done + (got.info ? '. ' + got.info : ''));
