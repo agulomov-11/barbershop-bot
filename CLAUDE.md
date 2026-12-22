@@ -18,6 +18,10 @@ Shuning uchun har o'zgarishdan keyin testlarni ishga tushiring.
   va `run-tunnel.ps1` (Cloudflare tunnel, manzili `data/api-url.txt` ga yoziladi).
 - Botni qayta ishga tushirish (yangi kod chatda ham ishlashi uchun): faqat `bot.php` ni bajarayotgan `php.exe` jarayonini
   to'xtating, `run-bot.ps1` uni 5 soniyada o'zi yoqadi. Oynani yopmang, keyin tunnelni ham, botni ham qaytadan yoqish kerak bo'ladi.
+- `run-bot.ps1` ni yordamchining terminalidan **to'g'ridan-to'g'ri ishga tushirmang**: u ilova jarayoniga bog'lanib qoladi
+  va ilova yoki sessiya qayta ishga tushganda bot, tunnel va API bilan birga o'chib ketadi (2026-12-22 da shunday bo'ldi).
+  Mustaqil ishga tushirish: `Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{CommandLine='powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<papka>\deploy\windows\run-bot.ps1"'}`
+  (ota jarayon `WmiPrvSE.exe` bo'ladi) yoki Desktop'dagi `start-bot.bat` ni foydalanuvchining o'zi ochadi.
 - Serverga ko'chirish rejasi: `DEPLOY.md` (Hetzner, Ubuntu 24.04, `deploy/install.sh`). Hali qilinmagan.
 
 ## Testlar
