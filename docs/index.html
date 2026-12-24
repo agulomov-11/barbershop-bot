@@ -8,20 +8,22 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root {
-  --bg: #f3f5f8; --card: #ffffff; --ink: #17233b; --muted: #5d6a80; --line: #d9dfe8;
-  --navy: #21427a; --on-navy: #ffffff; --tint: #e6edf8; --red: #c5303b; --stripe: #ffffff;
+  --bg: #f2f4f9; --card: #ffffff; --ink: #141c2e; --muted: #5d6880; --line: #dde2ec;
+  --navy: #23458a; --navy-deep: #17306a; --on-navy: #ffffff; --tint: #e5ecfa; --red: #c5303b; --stripe: #ffffff;
+  --gold: #b7791f; --gold-bg: #fff4dc; --mark: #e6eaf3;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --bg: #10161f; --card: #1a2330; --ink: #eaf0f8; --muted: #9aa8bc; --line: #2d394a;
-  --navy: #8fb4f2; --on-navy: #0f1b30; --tint: #22324b; --red: #ee7a83; --stripe: #dfe7f2;
+  --bg: #0c111a; --card: #171e2b; --ink: #eef2f9; --muted: #9ba7bb; --line: #2a3446;
+  --navy: #8fb4f2; --navy-deep: #5b82c8; --on-navy: #0f1b30; --tint: #1f2c45; --red: #ff7d86; --stripe: #dfe7f2;
+  --gold: #ffc96b; --gold-bg: #3a2c10; --mark: #121925;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
-  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 16px/1.4 ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-text-size-adjust: 100%;
 }
 body.with-bar { padding-bottom: calc(136px + env(safe-area-inset-bottom)); }
@@ -176,6 +178,54 @@ input:focus, textarea:focus { outline: 2px solid var(--navy); outline-offset: 0;
 .quote { margin: 0; padding: 10px 14px; }
 .quote + .quote { border-top: 1px solid var(--line); }
 .quote small { display: block; color: var(--muted); font-size: 13px; }
+
+/* Yangi ko'rinish: katta karta, yumaloq burchaklar, kun-tun */
+header { align-items: center; flex-wrap: nowrap; }
+header > div { min-width: 0; flex: 1; }
+h1 { font-size: 23px; font-weight: 800; }
+h2 { font-size: 19px; font-weight: 800; margin: 20px 0 10px; }
+.round { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--ink); }
+.round svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { z-index: 1; }
+
+.hero { position: relative; overflow: hidden; margin-top: 14px; padding: 20px 20px 18px; border-radius: 26px; color: #fff; background: linear-gradient(150deg, #1b3a7a 0%, #23458a 45%, #a3263a 100%); box-shadow: 0 10px 28px -14px rgba(23, 48, 106, .7); }
+.hero p { margin: 0; padding-right: 70px; opacity: .9; font-size: 15px; }
+.hero h2 { margin: 4px 0 4px; padding-right: 70px; font-size: 22px; line-height: 1.2; color: #fff; }
+.hero button { margin-top: 14px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 99px; background: #fff; color: #141c2e; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hero .chip { display: inline-block; margin-top: 10px; padding: 6px 12px; border-radius: 14px; background: rgba(255, 255, 255, .16); font-weight: 700; opacity: 1; }
+.hero .pole-icon { position: absolute; right: 14px; top: 12px; font-size: 64px; line-height: 1; opacity: .9; transform: rotate(12deg); }
+
+.tabs { margin-top: 14px; padding: 4px; gap: 4px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); }
+.tab { min-height: 42px; border: 0; border-radius: 99px; font-weight: 600; }
+.tab[aria-selected="true"] { background: var(--navy); color: var(--on-navy); }
+.tabs.four .tab { font-size: 13px; }
+
+.services { gap: 10px; }
+.service { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: center; min-height: 66px; padding: 10px 12px; border-radius: 20px; }
+.service > i { grid-row: span 2; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 14px; background: var(--tint); font-style: normal; font-size: 21px; }
+.service > b { font-size: 15px; line-height: 1.25; }
+.service small { grid-column: 2; }
+.service[aria-pressed="true"] { box-shadow: 0 4px 0 var(--navy-deep); }
+.service[aria-pressed="true"] > i { background: rgba(255, 255, 255, .18); }
+
+.day { flex-basis: 64px; padding: 8px 4px; border-radius: 20px; }
+.time { min-height: 46px; border-radius: 14px; font-weight: 600; }
+.day[aria-pressed="true"], .time[aria-pressed="true"] { box-shadow: 0 3px 0 var(--navy-deep); }
+.card, .notice, .gift, .stat, .seg button, input, textarea { border-radius: 18px; }
+.card, .stat { border-radius: 22px; }
+.gift { border: 0; background: var(--gold-bg); color: var(--gold); font-weight: 700; }
+.dots { color: var(--gold); }
+.actions button, .stack button, .wide, .row .menu { border-radius: 14px; }
+.shot { border-radius: 16px; }
+
+.bar { border-top: 0; border-radius: 24px 24px 0 0; box-shadow: 0 -6px 24px -12px rgba(20, 28, 46, .35); }
+.go { min-height: 54px; border-radius: 16px; font-size: 17px; font-weight: 700; box-shadow: 0 4px 0 var(--navy-deep); }
+.go:active:not(:disabled) { transform: translateY(4px); box-shadow: none; }
+.go:disabled { box-shadow: none; }
+.quick { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; margin-top: 14px; }
+.quick a { display: grid; justify-items: center; gap: 4px; padding: 14px 8px; border: 1px solid var(--line); border-radius: 22px; background: var(--card); color: var(--ink); font-weight: 700; text-decoration: none; }
+.quick i { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--tint); font-style: normal; font-size: 22px; }
 </style>
 </head>
 <body>
@@ -183,9 +233,21 @@ input:focus, textarea:focus { outline: 2px solid var(--navy); outline-offset: 0;
 
 <main>
   <header>
-    <h1 id="title"></h1>
-    <p class="sub" id="sub"></p>
+    <div>
+      <h1 id="title"></h1>
+      <p class="sub" id="sub"></p>
+    </div>
+    <button class="round" id="theme" type="button" aria-label="Tungi rejim"></button>
   </header>
+
+  <section class="hero" id="hero" hidden>
+    <p id="heroHi"></p>
+    <h2 id="heroTitle"></h2>
+    <p id="heroText"></p>
+    <p class="chip" id="heroGift" hidden></p>
+    <button id="heroNext" type="button" hidden></button>
+    <span class="pole-icon" aria-hidden="true">💈</span>
+  </section>
   <button class="go back" id="back" type="button" hidden>Botga qaytish</button>
 
   <div class="tabs" id="tabs" role="tablist" hidden>
@@ -219,6 +281,7 @@ input:focus, textarea:focus { outline: 2px solid var(--navy); outline-offset: 0;
     </div>
     <section id="serviceBox">
       <p class="gift" id="gift" hidden></p>
+      <h2>Xizmat</h2>
       <div class="services" id="services" role="group" aria-label="Xizmat"></div>
     </section>
     <section id="whenBox">
@@ -255,10 +318,32 @@ const WEEK = ['Yak', 'Dush', 'Sesh', 'Chor', 'Pay', 'Jum', 'Shan'];
 const WEEK_FULL = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
 const MONTHS = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
 
-function applyTheme() {
-  document.documentElement.dataset.theme = tg && tg.colorScheme === 'dark' ? 'dark' : 'light';
+// ---------- Kun va tun ----------
+// Mijoz tanlasa eslab qolinadi, aks holda Telegram'ning rangi olinadi
+const root = document.documentElement;
+const MOON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14A8.5 8.5 0 1 1 10 3.5 6.8 6.8 0 0 0 20.5 14z"/></svg>';
+const SUN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5"/></svg>';
+function savedTheme() { try { const t = localStorage.getItem('theme'); return t === 'dark' || t === 'light' ? t : null; } catch (e) { return null; } }
+function paintTheme(name) {
+  root.dataset.theme = name;
+  const color = name === 'dark' ? '#0c111a' : '#f2f4f9';
+  if (tg && tg.isVersionAtLeast && tg.isVersionAtLeast('6.1')) { try { tg.setHeaderColor(color); tg.setBackgroundColor(color); } catch (e) { /* eski Telegram */ } }
+  const b = $('theme');
+  if (b) { b.innerHTML = name === 'dark' ? SUN : MOON; b.setAttribute('aria-label', name === 'dark' ? 'Kunduzgi rejim' : 'Tungi rejim'); }
+}
+function applyTheme() { paintTheme(savedTheme() || (tg && tg.colorScheme === 'dark' ? 'dark' : 'light')); }
+function switchTheme(e) {
+  const name = root.dataset.theme === 'dark' ? 'light' : 'dark', at = e.currentTarget.getBoundingClientRect();
+  try { localStorage.setItem('theme', name); } catch (x) { /* saqlanmasa ham almashadi */ }
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+  if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) { paintTheme(name); return; }
+  const x = at.left + at.width / 2, y = at.top + at.height / 2, far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  document.startViewTransition(() => paintTheme(name)).ready.then(() => root.animate(
+    { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] },
+    { duration: 900, easing: 'cubic-bezier(.45, 0, .25, 1)', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
 }
 applyTheme();
+$('theme').onclick = switchTheme;
 if (tg) { tg.ready(); tg.expand(); tg.onEvent('themeChanged', applyTheme); }
 
 // Jadvalni bot manzildagi "d" parametrida beradi. Boshqa mijozlardan faqat band vaqt ko'rinadi.
@@ -399,11 +484,39 @@ function fixPick() {
   if (pick.time && !starts(pick.date).some(([t, free]) => t === pick.time && free)) pick.time = null;
 }
 
+function serviceIcon(name) {
+  const n = name.toLowerCase();
+  return n.includes('kuyov') ? '🤵' : n.includes('bola') ? '👦' : n.includes('soch') && n.includes('soqol') ? '💈' : n.includes('soqol') ? '🧔' : '✂️';
+}
+
+// Mijozga tepadagi katta karta: salom, bugungi holat, keyingi navbat
+function renderHero() {
+  const show = !data.admin && tab === 'new' && !moving && !filling;
+  $('hero').hidden = !show;
+  if (!show) return;
+  $('sub').textContent = ''; // ish vaqti kartada yozilgan
+  const user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+  $('heroHi').textContent = user && user.first_name ? `Assalomu alaykum, ${user.first_name}!` : 'Assalomu alaykum!';
+  const open = data.d[today] !== undefined; // dam olish kuni ro'yxatda bo'lmaydi
+  $('heroTitle').textContent = !open ? 'Bugun dam olish kuni' : hasFree(today) ? "Bugun bo'sh vaqt bor" : "Bugun bo'sh vaqt qolmadi";
+  $('heroText').textContent = `Ish vaqti: ${data.h}`;
+  const gift = live && data.loy;
+  $('heroGift').hidden = !gift;
+  if (gift) $('heroGift').textContent = giftText();
+  const next = data.b[0];
+  $('heroNext').hidden = !next;
+  if (next) {
+    $('heroNext').textContent = `📅 Navbatingiz: ${longDay(next[1])}, ${next[2]}`;
+    $('heroNext').onclick = () => { if (shared) { toBot('my'); return; } tab = 'mine'; notice(); tick(); render(); };
+  }
+}
+
 function renderServices() {
   $('services').replaceChildren(...data.s.map(([name, cost, min], i) => {
-    const b = el('button', 'service', name), small = el('small');
+    const b = el('button', 'service'), small = el('small');
+    b.append(el('i', '', serviceIcon(name)), el('b', '', name));
     if (giftReady(i)) small.append(el('s', '', price(cost).replace(/\s*so'm$/, '')), ` ${price(giftPrice(cost))} 🎁`, el('br'), duration(min));
-    else small.textContent = price(cost) + ', ' + duration(min);
+    else small.append(price(cost), el('br'), duration(min));
     b.append(small);
     b.setAttribute('aria-pressed', pick.svc === i);
     b.onclick = () => { pick.svc = i; notice(); tick(); render(); };
@@ -735,7 +848,12 @@ function renderInfo() {
   add('Bekor qilish', `Istalgan payt. ${data.rules.late} soatdan kam qolgan bo'lsa, avval ustaga qo'ng'iroq qiling.`);
   card.append(list);
 
-  const nodes = [];
+  // Eng kerakli ikki amal tepada katta tugma bo'lib turadi
+  const quick = el('div', 'quick'), call = phoneLink(data.phone);
+  call.className = ''; call.replaceChildren(el('i', '', '📞'), "Qo'ng'iroq");
+  quick.append(call);
+  if (data.map) { const m = place[2].cloneNode(); m.onclick = place[2].onclick; m.replaceChildren(el('i', '', '📍'), 'Xarita'); quick.prepend(m); }
+  const nodes = [quick];
   if (data.loy) {
     const gift = el('div', 'card'), l = data.loy;
     gift.append(el('b', '', '🎁 Sodiqlik'), el('p', '', giftText().replace(/^🎁 /, '')));
@@ -876,6 +994,7 @@ function render() {
   $('tabs').classList.toggle('four', live && data.admin);
   $('tabMine').textContent = shared ? 'Navbatlarim' : `${data.admin ? 'Navbatlar' : 'Navbatlarim'} (${count})`;
   $('booking').hidden = !booking || filling;
+  renderHero();
   $('form').hidden = !filling;
   $('bar').hidden = !booking;
   $('mine').hidden = booking || tab !== 'mine';
@@ -889,7 +1008,7 @@ function render() {
     return;
   }
   const showGift = live && !data.admin && !moving && data.loy;
-  $('gift').hidden = !showGift;
+  $('gift').hidden = !showGift || !$('hero').hidden; // kartada bo'lsa, takrorlanmaydi
   if (showGift) $('gift').textContent = giftText();
 
   $('movingBox').hidden = !moving;
