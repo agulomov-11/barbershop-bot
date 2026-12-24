@@ -54,4 +54,11 @@ return [
 
     // Xaritadagi joylashuv, masalan: ['lat' => 40.6200, 'lng' => 72.5100]
     'location' => null,
+
+    // Sodiqlik: 'paid' ta kelishdan keyingisi 'percent' foiz chegirmali. Faqat shu xizmatlar sanaladi.
+    // O'chirish uchun: 'loyalty' => null
+    'loyalty' => ['paid' => 5, 'percent' => 50, 'services' => ['Soch olish', 'Soch va soqol']],
+
+    // Xizmat tugagach, necha daqiqadan keyin mijozdan baho so'raladi
+    'rating_after_minutes' => 60,
 ];

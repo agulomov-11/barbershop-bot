@@ -11,6 +11,7 @@ require __DIR__ . '/src/Schedule.php';
 require __DIR__ . '/src/AdminPanel.php';
 require __DIR__ . '/src/Reminders.php';
 require __DIR__ . '/src/PageApi.php';
+require __DIR__ . '/src/Extras.php';
 require __DIR__ . '/src/BookingBot.php';
 require __DIR__ . '/src/Publisher.php';
 

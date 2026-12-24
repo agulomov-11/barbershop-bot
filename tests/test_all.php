@@ -1,7 +1,7 @@
 <?php
 // Butun botni soxta Telegram bilan sinaydi. Haqiqiy bazaga va tokenga tegmaydi.
 [$_, $dir, $tmp] = $argv;
-foreach (['Telegram', 'Database', 'Schedule', 'AdminPanel', 'Reminders', 'PageApi', 'InitData', 'BookingBot'] as $c) require "$dir/src/$c.php";
+foreach (['Telegram', 'Database', 'Schedule', 'AdminPanel', 'Reminders', 'PageApi', 'Extras', 'InitData', 'BookingBot'] as $c) require "$dir/src/$c.php";
 date_default_timezone_set('Asia/Tashkent');
 error_reporting(E_ALL);
 set_error_handler(function ($n, $m, $f, $l) { throw new ErrorException("$m ($f:$l)"); });
@@ -183,7 +183,7 @@ fresh('2026-12-21 12:10'); $config['webapp_url'] = 'https://x.test/'; at('2026-1
 $id = add(['date' => '2026-12-23', 'time' => '15:00']); add(['user_id' => 9, 'name' => 'Maxfiy', 'phone' => '+998907777777', 'date' => '2026-12-23', 'time' => '17:00']);
 say(1, $B); $kb = end($tg->log)[1]['reply_markup']['keyboard']; $url = $kb[0][0]['web_app']['url'];
 parse_str(parse_url($url, PHP_URL_QUERY), $q); $json = base64_decode(strtr($q['d'], '-_', '+/')); $j = json_decode($json, true);
-check('oyna ma\'lumoti', $j['b'] === [[$id, '2026-12-23', '15:00', 'Soch olish', 60, 2, 0, 0]] && $j['d']['2026-12-23'] === '1111111100110011111111');
+check('oyna ma\'lumoti', $j['b'] === [[$id, '2026-12-23', '15:00', 'Soch olish', 60, 2, 0, 0, 0]] && $j['d']['2026-12-23'] === '1111111100110011111111');
 check('maxfiylik', !str_contains($json, 'Maxfiy') && !str_contains($json, '777') && !str_contains($json, 'Ali') && !str_contains($json, '1112233'));
 check('uzunlik ' . strlen($url), strlen($url) < 1800);
 foreach (['{{{', '5', '[]', '"a"', ['svc' => 0], ['svc' => '0', 'date' => '2026-12-23', 'time' => '10:00'], ['svc' => 9, 'date' => '2026-12-23', 'time' => '10:00'], ['svc' => 0, 'date' => [], 'time' => 5], ['svc' => 0, 'date' => '2026-12-23', 'time' => 'abc'], ['svc' => 0, 'date' => '2026-12-23', 'time' => '10:07'], ['svc' => 0, 'date' => '2026-12-23', 'time' => '12:00'], ['svc' => 0, 'date' => '2026-12-23', 'time' => '16:30'], ['svc' => 0, 'date' => '2026-12-27', 'time' => '10:00'], ['svc' => 0, 'date' => '2026-12-21', 'time' => '10:00']] as $i => $d) { win(1, $d); check("oyna rad $i", has('Jadval yangilandi') && $db->getState(1)['step'] === null); }

@@ -111,6 +111,7 @@ input:focus, textarea:focus { outline: 2px solid var(--navy); outline-offset: 0;
 .wide { width: 100%; min-height: 48px; margin-top: 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); font-weight: 600; }
 .wide.open { background: var(--navy); border-color: var(--navy); color: var(--on-navy); }
 .wide.shut { color: var(--red); }
+.wide:disabled { opacity: .5; cursor: default; }
 .stack { display: grid; gap: 8px; margin-top: 14px; }
 .stack button { min-height: 48px; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--line); background: none; font-weight: 600; }
 .stack .cancel { color: var(--red); }
@@ -132,7 +133,7 @@ input:focus, textarea:focus { outline: 2px solid var(--navy); outline-offset: 0;
 .row p { margin: 0; }
 .row small { display: block; font-size: 14px; color: var(--muted); }
 .row a { display: inline-block; padding: 6px 0; color: var(--navy); font-weight: 600; font-variant-numeric: tabular-nums; }
-.row.past { opacity: .55; }
+.row.past > :not(.menu) { opacity: .55; }
 .card .ask { margin-top: 12px; }
 .phone { display: inline-block; padding: 8px 0; color: var(--navy); font-size: 18px; font-weight: 600; }
 .empty { margin: 32px 0; text-align: center; color: var(--muted); }
@@ -149,6 +150,32 @@ input:focus, textarea:focus { outline: 2px solid var(--navy); outline-offset: 0;
 .bar .hint { margin: 4px 0 0; font-size: 13px; color: var(--muted); text-align: center; }
 .go:disabled { background: var(--line); color: var(--muted); cursor: default; }
 @media (max-width: 340px) { .times { grid-template-columns: repeat(3, 1fr); } }
+
+/* Ikkinchi bosqich: sodiqlik, galereya, hisobot */
+.tabs.four .tab { font-size: 14px; }
+.gift { margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; border: 1px dashed var(--red); font-size: 15px; }
+.gift b { font-size: inherit; }
+.service s { opacity: .8; }
+.dots { margin-top: 8px; font-size: 20px; letter-spacing: 4px; color: var(--red); }
+.shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+.shot { position: relative; padding: 0; border: 0; border-radius: 10px; overflow: hidden; aspect-ratio: 1; background: var(--line); }
+.shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.shot .del { position: absolute; inset: auto 4px 4px auto; min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: rgba(0,0,0,.6); color: #fff; font-size: 13px; font-weight: 600; }
+.shot .del.sure { background: #c5303b; }
+.viewer { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; background: rgba(0,0,0,.9); color: #fff; }
+.viewer img { max-width: 100%; max-height: 80vh; border-radius: 10px; }
+.viewer p { margin: 0; text-align: center; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; margin-top: 12px; }
+.seg button { min-height: 40px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font-size: 14px; }
+.seg button[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: var(--on-navy); font-weight: 600; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.stat { padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stat span { font-size: 13px; color: var(--muted); }
+.row small.bad { color: var(--red); font-weight: 600; }
+.quote { margin: 0; padding: 10px 14px; }
+.quote + .quote { border-top: 1px solid var(--line); }
+.quote small { display: block; color: var(--muted); font-size: 13px; }
 </style>
 </head>
 <body>
@@ -165,6 +192,7 @@ input:focus, textarea:focus { outline: 2px solid var(--navy); outline-offset: 0;
     <button class="tab" id="tabNew" role="tab" type="button">Yozilish</button>
     <button class="tab" id="tabMine" role="tab" type="button"></button>
     <button class="tab" id="tabMore" role="tab" type="button"></button>
+    <button class="tab" id="tabExtra" role="tab" type="button" hidden>Ko'proq</button>
   </div>
 
   <p class="notice" id="notice" role="status" hidden></p>
@@ -190,6 +218,7 @@ input:focus, textarea:focus { outline: 2px solid var(--navy); outline-offset: 0;
       <button class="link" id="stopMove" type="button">O'zgartirmayman</button>
     </div>
     <section id="serviceBox">
+      <p class="gift" id="gift" hidden></p>
       <div class="services" id="services" role="group" aria-label="Xizmat"></div>
     </section>
     <section id="whenBox">
@@ -203,6 +232,12 @@ input:focus, textarea:focus { outline: 2px solid var(--navy); outline-offset: 0;
   <div id="mine" hidden></div>
   <div id="more" hidden></div>
 </main>
+
+<div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-label="Rasm" hidden>
+  <img id="viewerImg" alt="">
+  <p id="viewerText"></p>
+  <button class="go" id="viewerClose" type="button" style="max-width: 320px">Yopish</button>
+</div>
 
 <footer class="bar" id="bar" hidden>
   <div>
@@ -322,7 +357,14 @@ let calls = null;   // yopilgan kunning qo'ng'iroq ro'yxati
 let queue = Promise.resolve(), waiting = 0; // vaqtni yopish/ochish ketma-ket yuboriladi
 let busy = false;
 let shared = false; // jadval ochiq fayldan olindi, tanlov botga havola orqali qaytadi
-const pick = { svc: 0, date: null, time: null };
+const pick = { svc: 0, date: null, time: null, wait: false }; // wait: to'la kun ataylab tanlangan
+let repKey = 'week';  // hisobot davri
+let bcText = '', bcAsk = false; // hammaga xabar matni va tasdiq
+let delAsk = 0;       // o'chirish so'ralayotgan rasm
+const canWait = () => live && !data.admin && !moving;
+const giftReady = i => live && !data.admin && !moving && data.loy && data.loy.ready && data.loy.svc.includes(i);
+const giftPrice = cost => Math.floor(cost * (100 - data.loy.percent) / 100);
+const photoUrl = file => `${live}/g/${file}`;
 let tab = 'new';
 let moving = null; // vaqti o'zgartirilayotgan navbat
 
@@ -350,17 +392,19 @@ const hasFree = iso => starts(iso).some(([, free]) => free);
 // Xizmat o'zgarsa, tanlangan vaqt endi sig'masligi mumkin
 function fixPick() {
   if (minutes() === null) return;
-  if (!pick.date || !hasFree(pick.date)) {
+  if (!pick.date || !data.d[pick.date] || (!hasFree(pick.date) && !(pick.wait && canWait()))) {
     pick.date = Object.keys(data.d).find(hasFree) || null;
-    pick.time = null;
+    pick.time = null; pick.wait = false;
   }
   if (pick.time && !starts(pick.date).some(([t, free]) => t === pick.time && free)) pick.time = null;
 }
 
 function renderServices() {
   $('services').replaceChildren(...data.s.map(([name, cost, min], i) => {
-    const b = el('button', 'service', name);
-    b.append(el('small', '', price(cost) + ', ' + duration(min)));
+    const b = el('button', 'service', name), small = el('small');
+    if (giftReady(i)) small.append(el('s', '', price(cost).replace(/\s*so'm$/, '')), ` ${price(giftPrice(cost))} 🎁`, el('br'), duration(min));
+    else small.textContent = price(cost) + ', ' + duration(min);
+    b.append(small);
     b.setAttribute('aria-pressed', pick.svc === i);
     b.onclick = () => { pick.svc = i; notice(); tick(); render(); };
     return b;
@@ -371,11 +415,13 @@ function renderDays() {
   const scroll = $('days').scrollLeft;
   $('days').replaceChildren(...Object.keys(data.d).map(iso => {
     const day = parseDay(iso), full = !hasFree(iso), b = el('button', 'day');
-    b.append(el('span', '', WEEK[day.getDay()]), el('b', '', day.getDate()), el('span', '', full ? "to'la" : MONTHS[day.getMonth()].slice(0, 3)));
-    b.disabled = full;
-    b.setAttribute('aria-label', longDay(iso) + (full ? ", to'la" : ''));
+    const waiting = full && (data.wl || []).includes(iso);
+    b.append(el('span', '', WEEK[day.getDay()]), el('b', '', day.getDate()), el('span', '', waiting ? '🔔' : full ? "to'la" : MONTHS[day.getMonth()].slice(0, 3)));
+    b.disabled = full && !canWait(); // mijoz to'la kunni ham tanlay oladi: bo'sh joy chiqsa xabar oladi
+    if (full) b.classList.add('closed');
+    b.setAttribute('aria-label', longDay(iso) + (waiting ? ", to'la, kutyapsiz" : full ? ", to'la" : ''));
     b.setAttribute('aria-pressed', pick.date === iso);
-    b.onclick = () => { pick.date = iso; pick.time = null; notice(); tick(); render(); };
+    b.onclick = () => { pick.date = iso; pick.time = null; pick.wait = full; notice(); tick(); render(); };
     return b;
   }));
   $('days').scrollLeft = scroll;
@@ -387,6 +433,7 @@ function renderTimes() {
     $('times').replaceChildren(el('p', 'sub', "Yaqin kunlar to'la. Keyinroq qayta urinib ko'ring."));
     return;
   }
+  if (!hasFree(pick.date)) { renderWait(); return; }
   $('timeTitle').textContent = 'Vaqt, ' + longDay(pick.date);
   const all = starts(pick.date), lunch = toMin(data.l[0]);
   const groups = [['Tushlikkacha', 0, lunch], ['Tushlikdan keyin', lunch, 17 * 60], ['Kechqurun', 17 * 60, 24 * 60]];
@@ -408,6 +455,62 @@ function renderTimes() {
     if (g === 0) nodes.push(el('p', 'lunch', 'Tushlik ' + data.l.join('–')));
   });
   $('times').replaceChildren(...nodes);
+}
+
+// To'la kun: bo'sh joy chiqsa bot xabar beradi (kutish ro'yxati)
+function renderWait() {
+  $('timeTitle').textContent = longDay(pick.date) + ": to'la";
+  const box = el('div', 'card');
+  if ((data.wl || []).includes(pick.date)) {
+    box.append(el('b', '', '🔔 Kutyapsiz'), el('p', '', "Shu kuni bo'sh vaqt chiqsa, botga xabar keladi. Tezroq band qilsangiz, joy sizniki."));
+    const no = el('button', 'link', 'Kutmayman');
+    no.onclick = () => act({ action: 'unwait', date: pick.date }, 'Kutish bekor qilindi', 'new');
+    box.append(no);
+  } else {
+    box.append(el('p', '', "Bu kunga hamma vaqt band. Kimdir bekor qilsa, sizga darhol xabar beramiz."));
+    const yes = el('button', 'wide open', "🔔 Bo'sh joy chiqsa xabar bering");
+    yes.disabled = busy;
+    yes.onclick = () => act({ action: 'wait', date: pick.date, svc: pick.svc }, "Bo'sh joy chiqsa, botga xabar keladi", 'new');
+    box.append(yes);
+  }
+  $('times').replaceChildren(box);
+}
+
+// Yozilish sahifasining tepasida: sodiqlik holati
+function giftText() {
+  const l = data.loy, names = l.svc.map(i => data.s[i][0].toLowerCase()).join(' yoki ');
+  if (l.ready) return `🎁 Sovg'a: bu safar ${names} ${l.percent}% chegirmali!`;
+  const left = l.paid - l.count;
+  return l.count
+    ? `🎁 ${l.count}/${l.paid}: yana ${left} marta kelsangiz, keyingi ${names} ${l.percent}% chegirmali.`
+    : `🎁 ${l.paid} marta ${names} uchun kelsangiz, keyingisi ${l.percent}% chegirmali.`;
+}
+
+function openPhoto(file, caption) {
+  $('viewerImg').src = photoUrl(file);
+  $('viewerText').textContent = caption || '';
+  $('viewer').hidden = false;
+}
+
+function shotGrid(withDelete) {
+  const grid = el('div', 'shots');
+  grid.append(...data.g.map(([id, file, caption]) => {
+    const b = el('button', 'shot'), img = el('img');
+    img.src = photoUrl(file); img.alt = caption || 'Ish namunasi'; img.loading = 'lazy';
+    b.append(img);
+    b.onclick = () => openPhoto(file, caption);
+    if (withDelete) {
+      const del = el('button', delAsk === id ? 'del sure' : 'del', delAsk === id ? "O'chirilsinmi?" : "O'chirish");
+      del.onclick = e => {
+        e.stopPropagation();
+        if (delAsk === id) { delAsk = 0; act({ action: 'photodel', id }, "Rasm o'chirildi", 'extra'); }
+        else { delAsk = id; render(); }
+      };
+      b.append(del);
+    }
+    return b;
+  }));
+  return grid;
 }
 
 function notice(text, bad) {
@@ -437,14 +540,20 @@ function renderAll() {
   }));
 
   const rows = data.all.filter(b => b.date === listDay);
-  const name = listDay === data.today ? 'Bugun' : WEEK_FULL[parseDay(listDay).getDay()];
+  const y = parseDay(data.today); y.setDate(y.getDate() - 1); // mahalliy sana, UTC ga o'tkazilmaydi
+  const yesterday = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`;
+  const name = listDay === data.today ? 'Bugun' : listDay === yesterday ? 'Kecha' : WEEK_FULL[parseDay(listDay).getDay()];
   const nodes = [strip, el('h2', '', `${name}, ${longDay(listDay)}: ${rows.length} ta`)];
   if (!rows.length) nodes.push(el('p', 'empty', work[listDay] && !work[listDay].open ? 'Bu kun yopiq' : "Bu kunga hali hech kim yozilmagan"));
   else {
     const card = el('div', 'card list');
     rows.forEach(b => {
       const row = el('div', b.past ? 'row past' : 'row'), info = el('div');
-      info.append(el('p', '', b.name + (b.coming ? ' 👍' : '')), el('small', '', b.service + ', ' + duration(b.minutes)));
+      info.append(el('p', '', b.name + (b.coming ? ' 👍' : '')),
+        el('small', '', `${b.service}, ${duration(b.minutes)}${b.price != null ? ' · ' + price(b.price) : ''}${b.gift ? ' 🎁' : ''}`));
+      if (b.noshow) info.append(el('small', 'bad', '❌ Kelmadi'));
+      if (b.rating) info.append(el('small', '', 'Baho: ' + '⭐'.repeat(b.rating)));
+      if (b.missed) info.append(el('small', 'bad', `⚠️ Oldin ${b.missed} marta kelmagan`));
       if (b.note) info.append(el('small', '', '«' + b.note + '»'));
       if (b.phone) {
         const a = el('a', '', b.phone);
@@ -457,6 +566,11 @@ function renderAll() {
         menu.setAttribute('aria-expanded', opened === b.id);
         menu.onclick = () => { opened = opened === b.id ? 0 : b.id; asking = 0; notice(); render(); };
         row.append(menu);
+      } else { // vaqti o'tgan: kelmagan bo'lsa belgilanadi, sodiqlikda sanalmaydi
+        const mark = el('button', 'menu', b.noshow ? 'Keldi' : 'Kelmadi');
+        mark.disabled = busy;
+        mark.onclick = () => act({ action: 'visit', id: b.id, noshow: !b.noshow }, b.noshow ? 'Belgi olib tashlandi' : 'Kelmadi deb belgilandi');
+        row.append(mark);
       }
       row.id = 'b' + b.id;
       card.append(row);
@@ -608,9 +722,10 @@ function renderInfo() {
   const add = (name, ...values) => { const dd = el('dd'); dd.append(...values); list.append(el('dt', '', name), dd); };
   const place = [data.place];
   if (data.map) {
-    const a = el('a', '', "Xaritada ko'rish");
+    const a = el('a', '', "📍 Xaritada ko'rish");
     a.href = `https://maps.google.com/?q=${data.map.lat},${data.map.lng}`;
     a.target = '_blank'; a.rel = 'noopener';
+    a.onclick = e => { if (tg && tg.openLink) { e.preventDefault(); tg.openLink(a.href); } }; // Telegram ichida xarita ilovasi ochiladi
     place.push(el('br'), a);
   }
   add('Manzil', ...place);
@@ -619,16 +734,92 @@ function renderInfo() {
   add("Vaqtni o'zgartirish", `Faqat navbat kunidan oldin, ${data.rules.changes} martagacha.`);
   add('Bekor qilish', `Istalgan payt. ${data.rules.late} soatdan kam qolgan bo'lsa, avval ustaga qo'ng'iroq qiling.`);
   card.append(list);
-  $('more').replaceChildren(card);
+
+  const nodes = [];
+  if (data.loy) {
+    const gift = el('div', 'card'), l = data.loy;
+    gift.append(el('b', '', '🎁 Sodiqlik'), el('p', '', giftText().replace(/^🎁 /, '')));
+    gift.append(el('p', 'dots', '●'.repeat(l.ready ? l.paid : l.count) + '○'.repeat(l.ready ? 0 : l.paid - l.count)));
+    gift.lastChild.setAttribute('aria-label', `${l.ready ? l.paid : l.count} / ${l.paid}`);
+    nodes.push(gift);
+  }
+  if (data.g && data.g.length) nodes.push(el('h2', '', 'Ishlarimiz'), shotGrid(false));
+  nodes.push(el('h2', '', 'Manzil va qoidalar'), card);
+  card.style.marginTop = '0';
+  $('more').replaceChildren(...nodes);
+}
+
+// ---------- Usta: hisobot, hammaga xabar, galereya ----------
+function renderExtra() {
+  const nodes = [el('h2', '', 'Hisobot')], seg = el('div', 'seg');
+  seg.append(...Object.entries(data.rep).map(([key, r]) => {
+    const b = el('button', '', r.title);
+    b.setAttribute('aria-pressed', key === repKey);
+    b.onclick = () => { repKey = key; tick(); render(); };
+    return b;
+  }));
+  const r = data.rep[repKey], stats = el('div', 'stats');
+  const stat = (value, label) => { const s = el('div', 'stat'); s.append(el('b', '', value), el('span', '', label)); stats.append(s); };
+  stat(r.came, 'Kelgan mijozlar');
+  stat(price(r.money), 'Tushum, narx bo\'yicha');
+  stat(r.noshow, 'Kelmadi');
+  stat(r.cancel, 'Bekor qilingan');
+  if (r.ahead) stat(r.ahead, 'Hali oldinda');
+  stat(r.rating ? `⭐ ${r.rating[0]}` : '—', r.rating ? `O'rtacha baho, ${r.rating[1]} ta` : 'Baho hali yo\'q');
+  if (r.gift) stat(r.gift, "Sodiqlik sovg'asi berildi");
+  nodes.push(seg, stats);
+
+  if (r.top.length || r.busy) {
+    const card = el('div', 'card list');
+    r.top.forEach(([name, n]) => { const row = el('div', 'row'), info = el('div'); info.append(el('p', '', name)); row.append(info, el('b', '', n + ' ta')); row.lastChild.style.marginLeft = 'auto'; card.append(row); });
+    if (r.busy) { const row = el('div', 'row'), info = el('div'); info.append(el('p', '', 'Eng band kun: ' + WEEK_FULL[r.busy[0] % 7]), el('small', '', r.busy[1] + ' ta mijoz')); row.append(info); card.append(row); }
+    nodes.push(card);
+  }
+  if (r.notes.length) {
+    const card = el('div', 'card list');
+    r.notes.forEach(q => { const p = el('p', 'quote', '«' + q.text + '»'); p.append(el('small', '', `${'⭐'.repeat(q.stars)} · ${q.name}, ${longDay(q.date)}`)); card.append(p); });
+    nodes.push(el('h3', '', 'Mijozlar fikri'), card);
+  }
+
+  // Hammaga xabar
+  nodes.push(el('h2', '', 'Hammaga xabar'), el('p', 'sub', `Botdan navbat olgan ${data.aud} ta mijozga boradi.`));
+  if (data.out) nodes.push(el('p', 'notice', `Yuborilmoqda: yana ${data.out} ta`));
+  const text = el('textarea');
+  text.rows = 3; text.maxLength = 1000; text.value = bcText;
+  text.placeholder = "Masalan: 1-yanvar kuni ishlamaymiz. Yangi yilingiz bilan!";
+  text.setAttribute('aria-label', 'Xabar matni');
+  text.oninput = () => { bcText = text.value; send.disabled = busy || bcText.trim().length < 2; };
+  nodes.push(text);
+  let send;
+  if (bcAsk) {
+    const box = el('div', 'card'), actions = el('div', 'actions');
+    box.append(el('p', '', `Xabar ${data.aud} ta mijozga yuborilsinmi? Qaytarib bo'lmaydi.`));
+    const no = el('button', '', "Yo'q"), yes = el('button', 'move', 'Ha, yuborilsin');
+    no.onclick = () => { bcAsk = false; render(); };
+    yes.onclick = () => { bcAsk = false; act({ action: 'broadcast', text: bcText }, "Xabar navbatga qo'yildi", 'extra').then(ok => { if (ok) { bcText = ''; render(); } }); };
+    actions.append(no, yes); box.append(actions); nodes.push(box);
+    send = yes;
+  } else {
+    send = el('button', 'wide open', 'Yuborish');
+    send.disabled = busy || bcText.trim().length < 2 || !data.aud;
+    send.onclick = () => { bcAsk = true; render(); };
+    nodes.push(send);
+  }
+
+  // Galereya
+  nodes.push(el('h2', '', 'Galereya'), el('p', 'sub', "Rasm qo'shish: botga rasm yuboring. Rasm tagiga yozilgan izoh ham chiqadi. Yuzi ko'rinadigan rasmga mijozdan ruxsat oling."));
+  if (data.g.length) nodes.push(shotGrid(true));
+  else nodes.push(el('p', 'empty', "Hali rasm yo'q"));
+  $('more').replaceChildren(...nodes);
 }
 
 function renderMine() {  if (data.admin) { renderAll(); return; }
   if (!data.b.length) { $('mine').replaceChildren(el('p', 'empty', "Hozircha navbatingiz yo'q")); return; }
-  $('mine').replaceChildren(...data.b.map(([id, date, time, service, min, left, late, coming]) => {
+  $('mine').replaceChildren(...data.b.map(([id, date, time, service, min, left, late, coming, gift]) => {
     const card = el('div', 'card'), actions = el('div', 'actions');
     card.append(
       el('b', '', longDay(date) + ', ' + range(time, min)),
-      el('p', '', WEEK_FULL[parseDay(date).getDay()] + ', ' + service),
+      el('p', '', WEEK_FULL[parseDay(date).getDay()] + ', ' + service + (gift ? " 🎁 chegirmali" : '')),
       el('p', 'note', left > 0
         ? `Vaqtini yana ${left} marta o'zgartira olasiz, faqat navbat kunidan oldin.`
         : "Vaqtini o'zgartirib bo'lmaydi, faqat bekor qilish mumkin.")
@@ -678,21 +869,28 @@ function render() {
   $('tabNew').textContent = data.admin ? "Qo'shish" : 'Yozilish';
   $('tabMine').style.order = data.admin ? -1 : 0; // ustaga avval ro'yxat
   $('tabMore').hidden = !live;
-  $('tabMore').textContent = data.admin ? 'Ish jadvali' : 'Manzil';
+  $('tabMore').textContent = data.admin ? 'Jadval' : "Ma'lumot";
   $('tabMore').setAttribute('aria-selected', tab === 'more');
+  $('tabExtra').hidden = !(live && data.admin);
+  $('tabExtra').setAttribute('aria-selected', tab === 'extra');
+  $('tabs').classList.toggle('four', live && data.admin);
   $('tabMine').textContent = shared ? 'Navbatlarim' : `${data.admin ? 'Navbatlar' : 'Navbatlarim'} (${count})`;
   $('booking').hidden = !booking || filling;
   $('form').hidden = !filling;
   $('bar').hidden = !booking;
   $('mine').hidden = booking || tab !== 'mine';
-  $('more').hidden = booking || tab !== 'more';
+  $('more').hidden = booking || (tab !== 'more' && tab !== 'extra');
   document.body.classList.toggle('with-bar', booking);
   if (!booking) {
     if (tab === 'mine') renderMine();
+    else if (tab === 'extra' && data.admin) renderExtra();
     else if (data.admin) renderWork();
     else renderInfo();
     return;
   }
+  const showGift = live && !data.admin && !moving && data.loy;
+  $('gift').hidden = !showGift;
+  if (showGift) $('gift').textContent = giftText();
 
   $('movingBox').hidden = !moving;
   $('serviceBox').hidden = moving !== null;
@@ -712,6 +910,7 @@ function render() {
   $('go').textContent = busy ? 'Kuting…' : filling ? 'Navbatni band qilish' : moving && live ? "Vaqtni o'zgartirish" : 'Davom etish';
   $('hint').hidden = !shared || !pick.time;
   $('summary').textContent = min === null ? 'Xizmatni tanlang'
+    : !pick.time && pick.date && !hasFree(pick.date) ? "Bu kun to'la, boshqa kunni tanlang"
     : !pick.time ? 'Vaqtni tanlang'
     : longDay(pick.date) + ', ' + range(pick.time, min) + (moving ? '' : ', ' + data.s[pick.svc][0]);
 }
@@ -736,7 +935,7 @@ async function act(payload, done, next = 'mine') {
   if (!got) {
     notice("Bot javob bermadi. Internetni tekshiring va qayta urinib ko'ring.", true);
     render(); window.scrollTo(0, 0);
-    return;
+    return false;
   }
   data = got; data.today = today;
   if (got.ok) {
@@ -751,6 +950,7 @@ async function act(payload, done, next = 'mine') {
     if (filling && !pick.time) filling = false; // vaqt band bo'lib qoldi: qayta tanlash kerak
   }
   render(); window.scrollTo(0, 0);
+  return got.ok;
 }
 
 function sendLive() {
@@ -824,6 +1024,8 @@ async function start() {
   $('tabNew').onclick = () => { tab = 'new'; notice(); tick(); render(); };
   $('tabMine').onclick = () => { if (shared) { toBot('my'); return; } tab = 'mine'; asking = 0; notice(); tick(); render(); };
   $('tabMore').onclick = () => { tab = 'more'; closing = false; notice(); tick(); render(); };
+  $('tabExtra').onclick = () => { tab = 'extra'; bcAsk = false; delAsk = 0; notice(); tick(); render(); };
+  $('viewer').onclick = () => { $('viewer').hidden = true; $('viewerImg').removeAttribute('src'); };
   $('stopMove').onclick = () => { moving = null; pick.date = pick.time = null; tab = 'mine'; notice(); tick(); render(); };
   $('go').onclick = () => send(moving
     ? { move: moving.id, date: pick.date, time: pick.time }

@@ -14,6 +14,9 @@ trait Reminders
             fn() => $this->sendDailyList(),
             fn() => $this->sendDayReminders(),
             fn() => $this->sendHourReminders(),
+            fn() => $this->sendRatingRequests(),
+            fn() => $this->sendWaitlist(),
+            fn() => $this->sendOutbox(),
             fn() => $backupDir === null ? null : $this->dailyBackup($backupDir),
         ];
         foreach ($jobs as $job) {

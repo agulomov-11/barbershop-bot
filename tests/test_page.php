@@ -1,6 +1,6 @@
 <?php
 [$_, $dir, $tmp] = $argv;
-foreach (['Telegram', 'Database', 'Schedule', 'AdminPanel', 'Reminders', 'PageApi', 'InitData', 'BookingBot'] as $c) require "$dir/src/$c.php";
+foreach (['Telegram', 'Database', 'Schedule', 'AdminPanel', 'Reminders', 'PageApi', 'Extras', 'InitData', 'BookingBot'] as $c) require "$dir/src/$c.php";
 date_default_timezone_set('Asia/Tashkent');
 set_error_handler(function ($n, $m, $f, $l) { throw new ErrorException("$m ($f:$l)"); });
 class Fake extends Telegram { public array $log = []; function __construct() {} function request(string $m, array $p = []): array { $this->log[] = [$p['chat_id'] ?? 0, $p['text'] ?? '']; return ['ok' => true]; } }
@@ -86,7 +86,7 @@ $p = chat(7, '/start my'); check('sahifa ulanmasa: navbatlar chatda', str_contai
 $db->saveClient(7, 'Olim', '+998907770000'); $p = chat(7, '/start n-0-20261226-1400'); check('sahifa ulanmasa: yozilish', str_contains(end($p)['text'], 'Ustaga aytadigan'));
 // eslatmalar
 $k = $db->addBooking(['user_id' => 7, 'name' => 'Olim', 'phone' => '1', 'service' => 'S', 'minutes' => 30, 'date' => '2026-12-25', 'time' => '15:00']); $db->setDay('2026-12-25', true); $db->setMeta('daily_list', '2026-12-24');
-$tb->p = []; (new BookingBot($tb, $db, new Schedule($c, new DateTimeImmutable('2026-12-24 18:00')), $c))->tick(); $kb = $tb->p[0]['reply_markup']['inline_keyboard']; check('eslatma: kelaman va ochish', count($tb->p) === 1 && count($kb) === 2 && $kb[0][0]['callback_data'] === "ok:$k" && $kb[1][0]['web_app']['url'] === 'https://x.test/p/?tab=mine');
+$tb->p = []; (new BookingBot($tb, $db, new Schedule($c, new DateTimeImmutable('2026-12-24 18:00')), $c))->tick(); $tb->p = array_values(array_filter($tb->p, fn($x) => $x['chat_id'] === 7)); $kb = $tb->p[0]['reply_markup']['inline_keyboard']; check('eslatma: kelaman va ochish', count($tb->p) === 1 && count($kb) === 2 && $kb[0][0]['callback_data'] === "ok:$k" && $kb[1][0]['web_app']['url'] === 'https://x.test/p/?tab=mine');
 $tb->p = []; (new BookingBot($tb, $db, new Schedule($c, new DateTimeImmutable('2026-12-25 14:00')), $c))->tick(); $kb = array_values(array_filter($tb->p, fn($x) => $x['chat_id'] === 7)); check('1 soatlik eslatma', count($kb) === 1 && isset($kb[0]['reply_markup']['inline_keyboard'][0][0]['web_app']));
 $pub = $b2->publicSchedule('b', 'https://t.test'); check('ochiq fayl toza', json_decode($pub, true)['a'] === 'https://t.test' && !preg_match('/Sardor|Jasur|1234567/', $pub));
 echo $bad ? "$bad ta xato ($n)\n" : "HAMMASI OK: $n ta tekshiruv\n";

@@ -13,6 +13,7 @@ class BookingBot
     use AdminPanel;
     use Reminders;
     use PageApi;
+    use Extras;
 
     // Mijoz tugmalari
     private const BTN_BOOK    = '✂️ Navbatga yozilish';
@@ -36,6 +37,9 @@ class BookingBot
     private const MESSAGE_MAX        = 3500;    // Telegram bitta xabarga 4096 belgi sig'diradi
     private const DAY_REMINDER_UNTIL = '23:00'; // kech yoqilgan bot tunda bezovta qilmasin
     private const KEEP_BACKUPS       = 14;
+    private const BROADCAST_MAX      = 1000;
+    private const OUTBOX_BATCH       = 20;      // hammaga xabar: bir aylanishda nechtasi yuboriladi
+    private const VISIT_DAYS         = 2;       // «kelmadi» belgisini necha kun orqaga qo'yish mumkin
     private const EXPIRED            = "Bu tugma eskirgan. Menyudan qaytadan boshlang.";
 
     public function __construct(
@@ -68,6 +72,12 @@ class BookingBot
         $chatId = (int) $message['chat']['id'];
         $userId = (int) $message['from']['id'];
         $text   = trim($message['text'] ?? '');
+
+        // Usta yuborgan rasm galereyaga qo'shiladi
+        if (isset($message['photo']) && $this->isAdmin($userId)) {
+            $this->receivePhoto($chatId, $message);
+            return;
+        }
 
         if (isset($message['web_app_data'])) {
             $this->receiveWindow($chatId, $userId, (string) ($message['web_app_data']['data'] ?? ''));
@@ -148,6 +158,7 @@ class BookingBot
             'note'   => $this->receiveNote($chatId, $userId, $text, $state['data']),
             'aname'  => $this->receiveAdminName($chatId, $userId, $text, $state['data']),
             'aphone' => $this->receiveAdminPhone($chatId, $userId, $message, $state['data']),
+            'rnote'  => $this->receiveRatingNote($chatId, $userId, $text, $state['data']),
             default  => $this->pageMode()
                 ? $this->sendOpen($chatId, $userId)
                 : $this->tg->sendMessage($chatId, "Iltimos, menyudan tanlang 👇", $this->mainMenu($userId)),
@@ -358,7 +369,7 @@ class BookingBot
             'name' => $d['name'], 'phone' => $d['phone'], 'note' => $d['note'],
             'service' => $d['service'], 'price' => $d['price'], 'minutes' => $d['minutes'],
             'date' => $d['date'], 'time' => $d['time'],
-        ] + $this->reminderFlags($d['date'], $d['time']), $this->config['max_active_bookings'], $this->nowString());
+        ] + $this->reminderFlags($d['date'], $d['time']), $this->config['max_active_bookings'], $this->nowString(), $this->loyaltyRule());
 
         if ($id === 0) { // shu orada sahifadan ham navbat olgan
             $this->tg->answerCallback($cb['id']);
@@ -383,19 +394,22 @@ class BookingBot
             $messageId,
             "✅ Tasdiqlandi"
         );
-        $this->sendBooked($userId, $d + ['username' => $username]);
+        $this->sendBooked($userId, $this->db->booking($id));
     }
 
     /** Navbat olindi: mijozga tasdiq, ustaga xabar. Chatda ham, sahifada ham shu ishlaydi. */
     private function sendBooked(int $userId, array $b): void
     {
+        $gift = !empty($b['discount']) ? "\n\n🎁 <b>Sodiqlik sovg'asi:</b> bu navbat chegirmali narxda!" : '';
         $this->tg->sendMessage(
             $userId,
-            "🎉 <b>Navbatingiz band qilindi!</b>\n\n" . $this->summary(['username' => null] + $b)
+            "🎉 <b>Navbatingiz band qilindi!</b>\n\n" . $this->summary(['username' => null] + $b) . $gift
             . "\n\n📍 {$this->e($this->config['address'])}\n📞 {$this->e($this->config['shop_phone'])}\n\n" . $this->rulesText(),
             $this->mainMenu($userId)
         );
-        $this->notifyAdmins("🆕 <b>Yangi navbat</b>\n\n" . $this->summary($b));
+        $missed = $this->noShowsBefore($b, $this->db->noShowCounts());
+        $this->notifyAdmins("🆕 <b>Yangi navbat</b>\n\n" . $this->summary($b)
+            . ($missed > 0 ? "\n\n⚠️ Bu mijoz oldin {$missed} marta kelmagan. Qo'ng'iroq qilib so'rab qo'ying." : ''));
     }
 
     // =====================================================================
@@ -453,6 +467,12 @@ class BookingBot
                 return;
             case 'mvok':
                 $this->confirmMove($cb, $chatId, $messageId, $userId);
+                return;
+            case 'rate':
+                $this->rateCallback($cb, $chatId, $messageId, $userId, $value);
+                return;
+            case 'rnoteskip':
+                $this->skipRatingNote($cb, $chatId, $messageId, $userId);
                 return;
         }
 
@@ -799,6 +819,7 @@ class BookingBot
             (int) $this->isLate($b),
             // kelishini tasdiqlash: 0 hali erta, 1 so'raladi, 2 tasdiqlagan
             $b['coming'] ? 2 : (int) ($b['date'] <= $this->schedule->tomorrow()),
+            (int) $b['discount'], // 1: sodiqlik chegirmasi
         ], $this->db->upcoming($userId, $this->nowString()));
     }
 
@@ -1135,7 +1156,8 @@ class BookingBot
 
     private function serviceText(array $b): string
     {
-        return $this->e($b['service']) . (isset($b['price']) ? ', ' . $this->price((int) $b['price']) : '');
+        return $this->e($b['service']) . (isset($b['price']) ? ', ' . $this->price((int) $b['price']) : '')
+            . (!empty($b['discount']) ? ' 🎁' : '');
     }
 
     /** 30000 → "30 000 so'm" */

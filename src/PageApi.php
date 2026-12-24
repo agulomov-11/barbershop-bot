@@ -21,6 +21,8 @@ trait PageApi
             $action === 'move'         => $this->pageMove($userId, $in),
             $action === 'cancel'       => $this->pageCancel($userId, $in),
             $action === 'coming'       => $this->pageComing($userId, $in),
+            $action === 'wait'         => $this->pageWait($userId, $in),
+            $action === 'unwait'       => $this->pageUnwait($userId, $in),
             default                    => "Noma'lum so'rov",
         };
         return ['ok' => $error === null, 'error' => $error] + $this->pageExtra + $this->pageState($userId);
@@ -29,8 +31,15 @@ trait PageApi
     /** Usta amallari. Bu yerga faqat admin_id dagi odam keladi. */
     private function pageAdmin(string $action, array $in): ?string
     {
-        if ($action === 'book') {
-            return $this->pageAddClient($in);
+        switch ($action) {
+            case 'book':
+                return $this->pageAddClient($in);
+            case 'visit':
+                return $this->pageVisit($in);
+            case 'broadcast':
+                return $this->pageBroadcast($in);
+            case 'photodel':
+                return is_int($in['id'] ?? null) && $this->deletePhoto($in['id']) ? null : "Bu rasm topilmadi.";
         }
 
         if ($action === 'move' || $action === 'cancel') {
@@ -93,8 +102,13 @@ trait PageApi
                 'late'    => $this->config['late_cancel_hours'],
             ],
             'admin' => $this->isAdmin($userId),
+            'g'     => $this->pageGallery(),
         ];
         if ($state['admin']) {
+            $missed       = $this->db->noShowCounts();
+            $state['rep'] = $this->report();
+            $state['aud'] = count($this->db->audience($this->adminIds()));
+            $state['out'] = $this->db->outboxLeft();
             $state['b']   = [];
             $state['me']  = null; // usta boshqa odamni yozadi, forma bo'sh tursin
             $state['w']   = $this->pageWork();
@@ -109,7 +123,15 @@ trait PageApi
                 'note'    => $b['note'],
                 'coming'  => (bool) $b['coming'],
                 'past'    => $this->schedule->isPast($b['date'], $b['time']),
-            ], $this->db->bookingsFrom($this->schedule->today()));
+                'price'   => $b['price'] === null ? null : (int) $b['price'],
+                'gift'    => (bool) $b['discount'],
+                'noshow'  => $b['visit'] === 'noshow',
+                'rating'  => $b['rating'] === null ? null : (int) $b['rating'],
+                'missed'  => $this->noShowsBefore($b, $missed),
+            ], $this->db->bookingsFrom($this->schedule->now()->modify('-' . self::VISIT_DAYS . ' days')->format('Y-m-d')));
+        } else {
+            $state['loy'] = $this->loyaltyState($userId);
+            $state['wl']  = $this->db->waitingDates($userId);
         }
         return $state;
     }
@@ -171,7 +193,7 @@ trait PageApi
             return $b;
         }
         $b += ['user_id' => $userId, 'username' => is_string($user['username'] ?? null) ? $user['username'] : null];
-        $id = $this->db->addBooking($b + $this->reminderFlags($b['date'], $b['time']), $this->config['max_active_bookings'], $this->nowString());
+        $id = $this->db->addBooking($b + $this->reminderFlags($b['date'], $b['time']), $this->config['max_active_bookings'], $this->nowString(), $this->loyaltyRule());
         if ($id === 0) {
             return "Sizda {$this->config['max_active_bookings']} ta navbat bor, bundan ko'p olib bo'lmaydi.";
         }
@@ -179,7 +201,8 @@ trait PageApi
             return "Bu vaqt band bo'lib qoldi. Boshqasini tanlang.";
         }
         $this->db->saveClient($userId, $b['name'], $b['phone']);
-        $this->sendBooked($userId, $b);
+        $this->db->unwait($userId, $b['date']);
+        $this->sendBooked($userId, $this->db->booking($id));
         return null;
     }
 

@@ -7,6 +7,7 @@ $ok   = true;
 foreach ([
     'test_all.php'  => [$root, "$tmp-all.sqlite", "$tmp-days.json"],
     'test_page.php' => [$root, "$tmp-page.sqlite"],
+    'test_extras.php' => [$root, "$tmp-extras.sqlite"],
 ] as $file => $args) {
     echo "== $file\n";
     passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . "/$file") . ' ' . implode(' ', array_map('escapeshellarg', $args)), $code);

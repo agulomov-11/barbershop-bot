@@ -131,6 +131,12 @@ trait AdminPanel
             $this->handleAdminBooking($cb, $chatId, $messageId, $userId, $action, (int) $value);
             return;
         }
+        if ($action === 'adm_galdel') {
+            $gone = $this->deletePhoto((int) $value);
+            $this->tg->answerCallback($cb['id'], $gone ? "Rasm olib tashlandi" : "Bu rasm allaqachon yo'q");
+            $this->tg->editMessage($chatId, $messageId, "🗑 Rasm galereyadan olib tashlandi.");
+            return;
+        }
         if ($action === 'adm_days') {
             $this->tg->answerCallback($cb['id']);
             $this->show($chatId, $messageId, $this->adminDaysView());

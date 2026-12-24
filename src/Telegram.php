@@ -38,6 +38,22 @@ class Telegram
         return $result;
     }
 
+    /** getFile bergan yo'l bo'yicha faylni yuklab oladi (10 MB gacha). Bo'lmasa null. */
+    public function download(string $path): ?string
+    {
+        $ch = curl_init(str_replace('/bot', '/file/bot', $this->apiUrl) . ltrim($path, '/'));
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER   => true,
+            CURLOPT_TIMEOUT          => 60,
+            CURLOPT_NOPROGRESS       => false,
+            CURLOPT_PROGRESSFUNCTION => fn($h, $total, $got) => $got > 10_000_000 ? 1 : 0, // juda katta bo'lsa to'xtaydi
+        ]);
+        $bytes = curl_exec($ch);
+        $code  = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        return is_string($bytes) && $code === 200 ? $bytes : null;
+    }
+
     public function sendMessage(int $chatId, string $text, ?array $markup = null): array
     {
         $params = ['chat_id' => $chatId, 'text' => $text, 'parse_mode' => 'HTML'];

@@ -12,7 +12,7 @@ Shuning uchun har o'zgarishdan keyin testlarni ishga tushiring.
 - `api.php`: navbat sahifasi uchun API. Telegram `initData` imzosi (`src/InitData.php`) tekshiriladi.
 - `docs/index.html`: navbat sahifasi (Mini App), GitHub Pages'da: https://agulomov-11.github.io/barbershop-bot/
   O'zgarishi telefonlarda faqat GitHub'ga push qilingandan keyin ko'rinadi.
-- `src/`: `BookingBot` (asosiy), `PageApi` (sahifa amallari), `AdminPanel` (usta amallari), `Reminders`,
+- `src/`: `BookingBot` (asosiy), `PageApi` (sahifa amallari), `AdminPanel` (usta amallari), `Extras` (sodiqlik, baho, hisobot, xabar, kutish, galereya), `Reminders`,
   `Schedule` (ish vaqti), `Database`, `Telegram`, `Publisher` (ochiq jadvalni `jadval` branchiga yozadi).
 - Hozir noutbukda ishlaydi: `start-bot.bat` → `deploy/windows/run-bot.ps1` (bot to'xtasa 5 soniyada qayta yoqadi)
   va `run-tunnel.ps1` (Cloudflare tunnel, manzili `data/api-url.txt` ga yoziladi).
@@ -27,11 +27,11 @@ Shuning uchun har o'zgarishdan keyin testlarni ishga tushiring.
 ## Testlar
 
 ```
-C:\xampp\php\php.exe tests/run.php        # 240 ta tekshiruv, soxta Telegram bilan, haqiqiy bazaga tegmaydi
+C:\xampp\php\php.exe tests/run.php        # 312 ta tekshiruv, soxta Telegram bilan, haqiqiy bazaga tegmaydi
 C:\xampp\php\php.exe tests/livecheck.php  # ishlab turgan botni tekshiradi (faqat o'qiydi)
 ```
 
-Yangi imkoniyat qo'shsangiz, `tests/test_all.php` (chat) yoki `tests/test_page.php` (sahifa) ga tekshiruv qo'shing.
+Yangi imkoniyat qo'shsangiz, `tests/test_all.php` (chat), `tests/test_page.php` (sahifa) yoki `tests/test_extras.php` (sodiqlik, baho, hisobot, xabar, kutish, galereya) ga tekshiruv qo'shing.
 Kod PHP 8.1 bilan ham ishlashi kerak (masalan, trait ichida konstanta bo'lmaydi).
 
 ## Kod yozish qoidalari (oldingi xatolardan)
@@ -57,6 +57,15 @@ Chat va sahifa bir vaqtda bitta bazaga yozadi. Shuning uchun:
 - `data/bot.sqlite` ni o'zgartirishdan oldin nusxa oling (`data/backup/`).
 
 ## Kelishilgan qoidalar
+
+- Sodiqlik: 5 marta soch olish yoki soch va soqol uchun kelsa, 6-si 50% chegirmali. Kelmagan va bekor qilingan navbat sanalmaydi.
+  Chegirmali navbat bekor bo'lsa yoki kelmasa, huquq qaytadi. Sozlamasi: config'dagi `loyalty` (yozilmasa standart, `null` bo'lsa o'chiq).
+- Usta sahifada vaqti o'tgan navbatni «Kelmadi» deb belgilaydi (2 kun orqagacha). Yangi navbatda «oldin N marta kelmagan» ogohlantirishi chiqadi.
+- Xizmat tugaganidan 1 soat keyin mijozdan baho (1–5) so'raladi, faqat 09:00–22:30 da. 3 va undan past bo'lsa fikr so'raladi.
+- Galereya: usta botga rasm yuboradi, rasm `data/gallery` ga tushadi va api.php `/g/<nom>.jpg` orqali beradi. GitHub'ga chiqmaydi.
+  Yuzi ko'rinadigan rasmga mijozdan ruxsat olinadi.
+- Kutish ro'yxati: to'la kunni tanlagan mijozga bo'sh vaqt chiqsa bir marta xabar boradi (08:00 dan ish tugaguncha).
+- Hammaga xabar: usta sahifadagi «Ko'proq» bo'limidan yozadi, bot har aylanishda 20 tadan yuboradi.
 
 - Mijozlarga ustani «Arslon aka» demang. «Bron» so'zini ishlatmang: «navbat», «band qilish» deng.
 - Vaqtni o'zgartirish faqat navbat kunidan oldin, ko'pi bilan 2 marta. 3-urinishda «Navbat qolsin» / «Bekor qilish» taklif qilinadi.

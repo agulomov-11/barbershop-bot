@@ -24,7 +24,35 @@ class Database
         $this->pdo->exec('CREATE TABLE IF NOT EXISTS blocks (date TEXT NOT NULL, time TEXT NOT NULL, minutes INTEGER NOT NULL, PRIMARY KEY (date, time))');
         $this->pdo->exec('CREATE TABLE IF NOT EXISTS days (date TEXT PRIMARY KEY, is_open INTEGER NOT NULL)');
         $this->pdo->exec('CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL)');
+        $this->pdo->exec('CREATE TABLE IF NOT EXISTS waitlist (user_id INTEGER NOT NULL, date TEXT NOT NULL, minutes INTEGER NOT NULL, PRIMARY KEY (user_id, date))');
+        $this->pdo->exec('CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, text TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0)');
+        $this->pdo->exec('CREATE TABLE IF NOT EXISTS gallery (id INTEGER PRIMARY KEY AUTOINCREMENT, file TEXT NOT NULL UNIQUE, caption TEXT, created_at TEXT NOT NULL)');
         $this->createBookings();
+        $this->addVisitColumns();
+    }
+
+    /**
+     * Ikkinchi versiya ustunlari: kelmadi belgisi, sodiqlik chegirmasi, baho.
+     * Eski navbatlar uchun baho so'ralmaydi (rate_asked = 1).
+     */
+    private function addVisitColumns(): void
+    {
+        $has = fn() => in_array('rate_asked', array_column($this->all('PRAGMA table_info(bookings)'), 'name'), true);
+        if ($has()) {
+            return;
+        }
+        // Bot va sahifa bir vaqtda ishga tushsa, ustunni faqat bittasi qo'shadi
+        $this->locked(function () use ($has) {
+            if ($has()) {
+                return;
+            }
+            $this->pdo->exec('ALTER TABLE bookings ADD COLUMN visit TEXT');                          // null yoki 'noshow'
+            $this->pdo->exec('ALTER TABLE bookings ADD COLUMN discount INTEGER NOT NULL DEFAULT 0'); // 1: sodiqlik chegirmasi
+            $this->pdo->exec('ALTER TABLE bookings ADD COLUMN rating INTEGER');
+            $this->pdo->exec('ALTER TABLE bookings ADD COLUMN rating_note TEXT');
+            $this->pdo->exec('ALTER TABLE bookings ADD COLUMN rate_asked INTEGER NOT NULL DEFAULT 0');
+            $this->pdo->exec('UPDATE bookings SET rate_asked = 1');
+        });
     }
 
     private function createBookings(): void
@@ -139,9 +167,9 @@ class Database
      * $maxActive berilsa, mijozning kelgusi navbatlari shu songa yetganda 0 qaytaradi.
      * Ikkalasi ham bitta qulf ostida tekshiriladi, ikki so'rov bir vaqtda kelsa ham chegaradan oshmaydi.
      */
-    public function addBooking(array $b, int $maxActive = 0, string $now = ''): ?int
+    public function addBooking(array $b, int $maxActive = 0, string $now = '', ?array $loyalty = null): ?int
     {
-        return $this->locked(function () use ($b, $maxActive, $now) {
+        return $this->locked(function () use ($b, $maxActive, $now, $loyalty) {
             if ($maxActive > 0 && count($this->upcoming((int) $b['user_id'], $now)) >= $maxActive) {
                 return 0;
             }
@@ -149,14 +177,190 @@ class Database
                 return null;
             }
             $b += ['username' => null, 'phone' => '', 'note' => null, 'price' => null, 'day_reminded' => 0, 'reminded' => 0];
+            // Sodiqlik: chegirma huquqi qulf ichida tekshiriladi, ikki navbatga birdan tushmaydi
+            $discount = $loyalty !== null && in_array($b['service'], $loyalty['services'], true)
+                && $this->loyalty((int) $b['user_id'], $loyalty['services'], $loyalty['paid'], $now)['ready'];
+            if ($discount && $b['price'] !== null) {
+                $b['price'] = intdiv((int) $b['price'] * (100 - $loyalty['percent']), 100);
+            }
             $this->run('
-                INSERT INTO bookings (user_id, name, username, phone, note, service, price, minutes, date, time, day_reminded, reminded, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO bookings (user_id, name, username, phone, note, service, price, minutes, date, time, day_reminded, reminded, discount, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ', [
                 $b['user_id'], $b['name'], $b['username'], $b['phone'], $b['note'], $b['service'], $b['price'], $b['minutes'],
-                $b['date'], $b['time'], (int) $b['day_reminded'], (int) $b['reminded'], date('Y-m-d H:i:s'),
+                $b['date'], $b['time'], (int) $b['day_reminded'], (int) $b['reminded'], (int) $discount, date('Y-m-d H:i:s'),
             ]);
             return (int) $this->pdo->lastInsertId();
+        });
+    }
+
+    /**
+     * Sodiqlik hisobi. $paid ta pullik kelishdan keyingisi chegirmali.
+     * Kelgan (vaqti o'tgan, «kelmadi» belgilanmagan) to'liq narxli navbatlar sanaladi.
+     * Bekor qilingan yoki kelinmagan chegirmali navbat huquqni qaytaradi.
+     * ['count' => shu davradagi kelishlar soni, 'ready' => keyingi navbat chegirmali]
+     */
+    public function loyalty(int $userId, array $services, int $paid, string $now): array
+    {
+        if ($userId <= 0 || $services === [] || $paid <= 0) {
+            return ['count' => 0, 'ready' => false];
+        }
+        $in   = implode(',', array_fill(0, count($services), '?'));
+        $base = "FROM bookings WHERE user_id = ? AND status = 'active' AND visit IS NULL AND service IN ({$in})";
+        $came = (int) $this->run("SELECT COUNT(*) {$base} AND discount = 0 AND (date || ' ' || time) <= ?", [$userId, ...$services, $now])->fetchColumn();
+        $used = (int) $this->run("SELECT COUNT(*) {$base} AND discount = 1", [$userId, ...$services])->fetchColumn();
+        $left = $came - $used * $paid; // ishlatilgan chegirmalar davrasi ayirib tashlanadi
+        return $left >= $paid ? ['count' => $paid, 'ready' => true] : ['count' => max(0, $left), 'ready' => false];
+    }
+
+    /** Usta belgisi: $noshow true bo'lsa «kelmadi», false bo'lsa belgi olinadi */
+    public function setVisit(int $id, bool $noshow): bool
+    {
+        return $this->run("UPDATE bookings SET visit = ? WHERE id = ? AND status = 'active'", [$noshow ? 'noshow' : null, $id])->rowCount() > 0;
+    }
+
+    /** Kim necha marta kelmagan, bitta so'rovda: ['u' => [user_id => soni], 'p' => [telefon => soni]] */
+    public function noShowCounts(): array
+    {
+        $out = ['u' => [], 'p' => []];
+        foreach ($this->all("SELECT user_id, phone FROM bookings WHERE visit = 'noshow' AND status = 'active'") as $r) {
+            if ((int) $r['user_id'] > 0) {
+                $out['u'][(int) $r['user_id']] = ($out['u'][(int) $r['user_id']] ?? 0) + 1;
+            }
+            if ($r['phone'] !== '') {
+                $out['p'][$r['phone']] = ($out['p'][$r['phone']] ?? 0) + 1;
+            }
+        }
+        return $out;
+    }
+
+    /** Hisobot uchun: oraliqdagi barcha navbatlar (bekor qilinganlari ham) */
+    public function bookingsBetween(string $from, string $to): array
+    {
+        return $this->all('SELECT * FROM bookings WHERE date >= ? AND date <= ? ORDER BY date, time', [$from, $to]);
+    }
+
+    // ---------- Baho ----------
+
+    /** Xizmati tugaganiga $after daqiqa o'tgan, hali baho so'ralmagan mijozlar */
+    public function dueRatings(string $since, string $now, int $after): array
+    {
+        $rows = $this->all("
+            SELECT * FROM bookings
+            WHERE user_id > 0 AND status = 'active' AND visit IS NULL AND rate_asked = 0 AND date >= ?
+              AND (date || ' ' || time) <= ?
+        ", [$since, $now]);
+        $nowTs = strtotime($now);
+        return array_values(array_filter($rows, fn($b) => strtotime("{$b['date']} {$b['time']}") + ((int) $b['minutes'] + $after) * 60 <= $nowTs));
+    }
+
+    public function markRateAsked(int $id): void
+    {
+        $this->run('UPDATE bookings SET rate_asked = 1 WHERE id = ?', [$id]);
+    }
+
+    /** Faqat bir marta baholanadi. Baholangan bo'lsa false. */
+    public function rate(int $id, int $stars): bool
+    {
+        return $this->run('UPDATE bookings SET rating = ? WHERE id = ? AND rating IS NULL', [$stars, $id])->rowCount() > 0;
+    }
+
+    public function rateNote(int $id, string $note): void
+    {
+        $this->run('UPDATE bookings SET rating_note = ? WHERE id = ?', [$note, $id]);
+    }
+
+    // ---------- Kutish ro'yxati ----------
+
+    public function waitFor(int $userId, string $date, int $minutes): void
+    {
+        $this->run('REPLACE INTO waitlist (user_id, date, minutes) VALUES (?, ?, ?)', [$userId, $date, $minutes]);
+    }
+
+    public function unwait(int $userId, string $date): void
+    {
+        $this->run('DELETE FROM waitlist WHERE user_id = ? AND date = ?', [$userId, $date]);
+    }
+
+    public function waitingDates(int $userId): array
+    {
+        return array_column($this->all('SELECT date FROM waitlist WHERE user_id = ? ORDER BY date', [$userId]), 'date');
+    }
+
+    public function waitlist(): array
+    {
+        return $this->all('SELECT * FROM waitlist ORDER BY date');
+    }
+
+    public function dropOldWaits(string $today): void
+    {
+        $this->run('DELETE FROM waitlist WHERE date < ?', [$today]);
+    }
+
+    // ---------- Hammaga xabar ----------
+
+    /** Botda navbat olgan hamma mijozlar (usta qo'shgan raqamsiz mijozlar kirmaydi) */
+    public function audience(array $except): array
+    {
+        $ids = array_map('intval', array_column($this->all('
+            SELECT user_id FROM clients UNION SELECT user_id FROM bookings WHERE user_id > 0
+        '), 'user_id'));
+        return array_values(array_diff($ids, $except));
+    }
+
+    public function queueMessage(array $userIds, string $text): void
+    {
+        $this->locked(function () use ($userIds, $text) {
+            foreach ($userIds as $id) {
+                $this->run('INSERT INTO outbox (user_id, text) VALUES (?, ?)', [$id, $text]);
+            }
+        });
+    }
+
+    public function outbox(int $limit): array
+    {
+        return $this->all('SELECT * FROM outbox ORDER BY id LIMIT ' . max(1, $limit));
+    }
+
+    public function outboxLeft(): int
+    {
+        return (int) $this->run('SELECT COUNT(*) FROM outbox')->fetchColumn();
+    }
+
+    public function outboxDone(int $id): void
+    {
+        $this->run('DELETE FROM outbox WHERE id = ?', [$id]);
+    }
+
+    public function outboxRetry(int $id, int $maxTries): void
+    {
+        $this->run('UPDATE outbox SET tries = tries + 1 WHERE id = ?', [$id]);
+        $this->run('DELETE FROM outbox WHERE id = ? AND tries >= ?', [$id, $maxTries]);
+    }
+
+    // ---------- Galereya ----------
+
+    public function gallery(): array
+    {
+        return $this->all('SELECT * FROM gallery ORDER BY id DESC');
+    }
+
+    public function addPhoto(string $file, ?string $caption): int
+    {
+        $this->run('INSERT INTO gallery (file, caption, created_at) VALUES (?, ?, ?)', [$file, $caption, date('Y-m-d H:i:s')]);
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    /** O'chirilgan rasmning fayl nomi, topilmasa null */
+    public function deletePhoto(int $id): ?string
+    {
+        return $this->locked(function () use ($id) {
+            $file = $this->run('SELECT file FROM gallery WHERE id = ?', [$id])->fetchColumn();
+            if ($file === false) {
+                return null;
+            }
+            $this->run('DELETE FROM gallery WHERE id = ?', [$id]);
+            return $file;
         });
     }
 

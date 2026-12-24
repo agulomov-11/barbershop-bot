@@ -10,7 +10,7 @@ ini_set('display_errors', '0');
 
 $config = require __DIR__ . '/config.php';
 date_default_timezone_set($config['timezone']);
-foreach (['Telegram', 'Database', 'Schedule', 'AdminPanel', 'Reminders', 'PageApi', 'BookingBot', 'InitData'] as $file) {
+foreach (['Telegram', 'Database', 'Schedule', 'AdminPanel', 'Reminders', 'PageApi', 'Extras', 'BookingBot', 'InitData'] as $file) {
     require __DIR__ . "/src/{$file}.php";
 }
 
@@ -30,6 +30,20 @@ header('Access-Control-Allow-Origin: ' . ($url['scheme'] ?? 'https') . '://' . (
 header('Vary: Origin');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    // Galereya rasmlari: faqat data/gallery dagi tasodifiy nomli .jpg, boshqa fayl berilmaydi
+    $path = (string) parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+    if (preg_match('#^/g/([0-9a-f]{16}\.jpg)$#', $path, $m)) {
+        $file = ($config['gallery_dir'] ?? __DIR__ . '/data/gallery') . '/' . $m[1];
+        if (!is_file($file)) {
+            answer(404, ['ok' => false]);
+        }
+        header('Content-Type: image/jpeg');
+        header('Cache-Control: public, max-age=604800, immutable'); // nom o'zgarmaydi, o'chirilsa yangisi boshqa nom
+        header('X-Content-Type-Options: nosniff');
+        header('Content-Length: ' . filesize($file));
+        readfile($file);
+        exit;
+    }
     if (parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) === '/jadval' && !empty($config['api_url'])) {
         // Ochiq jadval: faqat bo'sh/band, ism va telefonsiz
         $bot = new BookingBot(new Telegram($config['token']), new Database(__DIR__ . '/data/bot.sqlite'), new Schedule($config), $config);
