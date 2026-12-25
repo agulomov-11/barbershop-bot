@@ -9,6 +9,12 @@ Set-Location $root
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Host.UI.RawUI.WindowTitle = 'Barbershop bot - YOPMANG'
 
+if (Test-Path 'data\serverda.txt') {
+    Write-Host 'Bot serverda ishlayapti. Shu kompyuterda qayta yoqish uchun avval serverdagisini toxtating va data\serverda.txt ni ochiring.'
+    Start-Sleep -Seconds 10
+    exit
+}
+
 $mutex = New-Object System.Threading.Mutex($false, 'Local\BarbershopTelegramBot')
 $owned = $false
 try { $owned = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }

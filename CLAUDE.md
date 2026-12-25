@@ -22,7 +22,7 @@ Shuning uchun har o'zgarishdan keyin testlarni ishga tushiring.
   va ilova yoki sessiya qayta ishga tushganda bot, tunnel va API bilan birga o'chib ketadi (2026-12-22 da shunday bo'ldi).
   Mustaqil ishga tushirish: `Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{CommandLine='powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<papka>\deploy\windows\run-bot.ps1"'}`
   (ota jarayon `WmiPrvSE.exe` bo'ladi) yoki Desktop'dagi `start-bot.bat` ni foydalanuvchining o'zi ochadi.
-- Serverga ko'chirish rejasi: `DEPLOY.md` (Hetzner, Ubuntu 24.04, `deploy/install.sh`). Hali qilinmagan.
+- **2026-12-25 dan serverda ishlaydi** (`/opt/barbershop-bot`, `barbershop-bot` xizmati, https://barber.95-217-239-52.sslip.io), shu serverda quiz bot ham bor. Yangilash: `deploy/update.sh`. Noutbukda yoqilmasin: `data/serverda.txt` shuni to'sadi.
 
 ## Testlar
 
